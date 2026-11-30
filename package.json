@@ -1,6 +1,9 @@
 {
   "private": true,
-  "scripts": { "duo": "node game/server/index.js" },
+  "scripts": {
+    "duo": "node game/server/index.js",
+    "steam": "node steam/launcher.js"
+  },
   "type": "module",
   "engines": { "node": ">=22" }
 }
