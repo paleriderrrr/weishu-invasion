@@ -14,7 +14,7 @@ export class GroupFigures {
     const group = this.groups.get(unit);
     if (!group) return;
     group.container.visible = false;
-    unit.body.renderable = unit.shadow.renderable = unit.hud.renderable = true;
+    unit.body.renderable = unit.hud.renderable = true;
   }
 
   remove(unit) {
@@ -52,7 +52,7 @@ export class GroupFigures {
       spine.scale.set(sx, sy);
       spine.visible = visible;
     }
-    return { texture, pixelsPerUnit: k, feetY: matrix.ty / texture.height };
+    return { texture, pixelsPerUnit: k, feetX: matrix.tx / texture.width, feetY: matrix.ty / texture.height };
   }
 
   update(unit, count) {
@@ -70,7 +70,7 @@ export class GroupFigures {
       const container = new this.P.Container();
       for (let i = 0; i < count; i++) {
         const figure = new this.P.Sprite(snapshot.texture);
-        figure.anchor.set(0.5, snapshot.feetY);
+        figure.anchor.set(snapshot.feetX, snapshot.feetY);
         container.addChild(figure);
       }
       this.layer.addChild(container);
@@ -80,21 +80,26 @@ export class GroupFigures {
 
     const s = unit.screen.s;
     const scale = s * UNIT.modelScale * unit.modelK / group.pixelsPerUnit;
-    const gap = Math.max(2, s * 0.04);
-    const width = group.texture.width * scale + gap;
-    const height = group.texture.height * scale + gap;
-    const columns = Math.min(count, 3);
-    const rows = Math.ceil(count / columns);
     group.container.position.copyFrom(unit.root.position);
-    group.container.children.forEach((figure, index) => {
-      const row = Math.floor(index / columns);
-      const members = Math.min(columns, count - row * columns);
-      figure.position.set((index % columns - (members - 1) / 2) * width, (row - (rows - 1) / 2) * height);
-      figure.scale.set(scale);
-    });
+    // Relative positions only change when the model or camera scale changes.
+    if (group.screenScale !== s || group.scale !== scale) {
+      const gap = Math.max(2, s * 0.04);
+      const width = group.texture.width * scale + gap;
+      const height = group.texture.height * scale + gap;
+      const columns = Math.min(count, 3);
+      const rows = Math.ceil(count / columns);
+      group.container.children.forEach((figure, index) => {
+        const row = Math.floor(index / columns);
+        const members = Math.min(columns, count - row * columns);
+        figure.position.set((index % columns - (members - 1) / 2) * width, (row - (rows - 1) / 2) * height);
+        figure.scale.set(scale);
+      });
+      group.screenScale = s;
+      group.scale = scale;
+    }
     group.container.alpha = unit.root.alpha;
     group.container.zIndex = unit.root.zIndex;
     group.container.visible = true;
-    unit.body.renderable = unit.shadow.renderable = unit.hud.renderable = false;
+    unit.body.renderable = unit.hud.renderable = false;
   }
 }
