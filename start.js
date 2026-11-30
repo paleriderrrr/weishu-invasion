@@ -88,6 +88,10 @@ function installFrontRouter(front, back) {
   front.server.removeAllListeners('upgrade');
   front.server.on('request', (req, res) => {
     if (serveInvasionReport(req, res)) return;
+    if (/^\/duo(?:\/|\?|$)/.test(req.url) || req.url === '/shared/duo.js') {
+      for (const fn of backHttpHandlers) fn(req, res);
+      return;
+    }
     if (wantsMonster(req.headers.host)) { proxyHttp(req, res); return; }
     for (const fn of httpHandlers) fn(req, res);
   });

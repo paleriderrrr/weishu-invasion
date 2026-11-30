@@ -1454,3 +1454,7 @@ Commercial Packaging includes both `sell_char_count_gain_equip_owner_bond` (seco
 `sell_char_count_gain_equip_owner_original` (first period), using the same `pack:<uid>` counter and each record's
 `params.count`. The watched field's effects feed both the sidebar and 本局信息 during prep and combat; fields with
 multiple owners carry no inferred strategy progress. See [0.3.4 §37.13](history/0.3.4.md).
+
+## 2V2 分支
+
+[双人协防对抗](DUO.md)使用独立房间。四个席位各自经营攻守两侧，按阵型派出固定敌群，首防漏怪进入队友协防。

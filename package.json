@@ -1,5 +1,6 @@
 {
   "private": true,
+  "scripts": { "duo": "node game/server/index.js" },
   "type": "module",
   "engines": { "node": ">=22" }
 }

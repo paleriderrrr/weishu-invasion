@@ -524,3 +524,7 @@ layout search inside the five-hook contract; `ioleta-adaptive` composes Russell-
 variants and contact repairs extend the list up to eight. Extension stops after a clean completed zero-leak result,
 or at a strict six-times-per-candidate total tick cap. Server and host Worker share RehearsalRun, limits and counters.
 Default legacy rules remain the baseline. See [BOT_STRATEGIES](../BOT_STRATEGIES.md).
+
+## 2V2 分支
+
+[双人协防对抗](../DUO.md)使用独立房间。四个席位各自经营攻守两侧，按阵型派出固定敌群，首防漏怪进入队友协防。

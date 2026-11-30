@@ -1,5 +1,21 @@
 # 卫戍协议：侵略 · Stronghold Protocol: Invasion
 
+## 四人 2V2 协防分支
+
+每位玩家同时部署干员和怪物，可按组安排两路出场。先守自己的对位，漏怪交给队友协防。
+
+使用 Node.js 22 或更高版本和 Python 3.11 或更高版本。在仓库根目录执行：
+
+```sh
+python setup-duo.py
+npm run duo
+```
+
+打开 [本机 2V2 房间](http://localhost:3000/duo/)。房主将终端显示的局域网地址加上 `/duo/`，连同房间码发给另外三人。若已有上游 v1.2.0 完整包，可运行 `python setup-duo.py "4v4-windows-v1.2.0.zip"` 直接安装。安装脚本会校验发行包的 SHA-256。
+
+[2V2 规则](game/docs/DUO.md) · [逐轮原版出怪表](game/docs/DUO-WAVES.md) · [侵略版 v1.2.0 发行包](https://github.com/lanxi-whale/weishu-invasion/releases/tag/v1.2.0)
+
+
 > ▶ **试玩视频（4v4 v1.0.0 联机测试）**：<https://www.bilibili.com/video/BV1zT1tz3Enr>
 
 > 本项目以 B 站 UP 主 **Ausevay** 的作品《卫戍协议：盟约》为基础二次创作。

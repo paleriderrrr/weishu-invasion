@@ -16,3 +16,7 @@ demo/
 交接文档.md
 交接-*.md
 *.lock
+
+# Upstream operator runtime restored by setup-duo.py
+/game_ops/
+/game/public/vendor/

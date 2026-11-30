@@ -1,0 +1,232 @@
+:root {
+  color-scheme: dark;
+  --bg: #101917;
+  --panel: #1a2926;
+  --text: #ecf3ec;
+  --line: #3c5750;
+  --mint: #9ee1bd;
+  --amber: #f1b36c;
+  font:
+    16px/1.45 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: linear-gradient(135deg, #243d34, transparent 55%);
+  min-height: 100vh;
+}
+main {
+  max-width: 1040px;
+  margin: auto;
+  padding: clamp(16px, 4vw, 52px);
+}
+header,
+nav,
+.bar,
+.row,
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1rem;
+}
+h1 {
+  font-size: clamp(24px, 4vw, 42px);
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+h2 {
+  margin: 0.4em 0;
+  font-size: 20px;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 0.55em 0.85em;
+  border-radius: 5px;
+}
+button,
+a {
+  cursor: pointer;
+}
+button:hover:not(:disabled),
+button:focus-visible {
+  border-color: var(--mint);
+}
+button:disabled {
+  opacity: 0.47;
+  cursor: default;
+}
+.primary {
+  color: #102219;
+  background: var(--mint);
+  font-weight: 700;
+}
+input {
+  width: 9em;
+  text-transform: uppercase;
+}
+a,
+small {
+  color: var(--mint);
+}
+.room {
+  max-width: 700px;
+  margin: 9vh auto;
+}
+.room p {
+  line-height: 1.8;
+}
+.bar {
+  justify-content: space-between;
+  padding: 1rem 0;
+}
+.score {
+  font: 700 24px/1.4 monospace;
+  color: var(--amber);
+}
+.panels {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 1rem;
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 1rem;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0.8rem 0;
+  position: relative;
+}
+.tile {
+  height: clamp(30px, 4.5vw, 48px);
+  padding: 0;
+  font-size: 12px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #294539;
+}
+.tile.empty {
+  background: #14211e;
+  border-color: transparent;
+}
+.tile.occupied {
+  background: #416347;
+}
+.pack {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 0.42rem 0;
+  gap: 0.4rem;
+}
+.pack small {
+  display: block;
+}
+.pack button {
+  padding: 0.3em 0.7em;
+}
+.count {
+  font-family: monospace;
+  min-width: 2ch;
+  text-align: center;
+}
+.notice {
+  color: var(--amber);
+}
+.field {
+  position: relative;
+  height: clamp(150px, 22vw, 235px);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(11.111% - 1px), #385346 11.111%),
+    repeating-linear-gradient(0deg, #192e26 0 calc(25% - 1px), #385346 25%);
+  overflow: hidden;
+}
+.unit {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  border-radius: 3px;
+  background: var(--mint);
+  color: #102119;
+  padding: 2px 4px;
+  white-space: nowrap;
+  transition:
+    left 0.35s linear,
+    top 0.35s linear;
+}
+.enemy {
+  background: var(--amber);
+}
+ol {
+  padding-left: 1.6rem;
+}
+footer {
+  margin-top: 1rem;
+}
+.seat {
+  padding: 0.4em 0.75em;
+  border-left: 3px solid var(--mint);
+  background: var(--panel);
+}
+@media (max-width: 740px) {
+  .panels {
+    grid-template-columns: 1fr;
+  }
+  .panel {
+    padding: 0.7rem;
+  }
+  main {
+    padding: 12px;
+  }
+  .room {
+    margin: 5vh 0;
+  }
+  .controls {
+    gap: 0.3rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .unit {
+    transition: none;
+  }
+}
+
+.controls select {
+  max-width: 100%;
+  min-width: 0;
+}
+.panel {
+  min-width: 0;
+}
+
+.panel details small {
+  display: block;
+}
+
+.formation { display: grid; grid-template-columns: auto repeat(4, minmax(0,1fr)); align-items: stretch; gap: .25rem; margin: .7rem 0 .4rem; }
+.formation b { align-self: center; }
+.formation button { min-width: 0; padding: .4rem .2rem; overflow-wrap: anywhere; }
+.formation .chosen { outline: 2px solid currentColor; }
+.bond-desc { white-space: pre-line; }
