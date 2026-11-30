@@ -120,7 +120,7 @@ export class DuoMatch {
       monster = { ...view, revision: f.revision, ready: op.ready, alive: op.alive, lp: op.lp,
         deployCap: Math.min(8, view.deployCap), canReady: priv.canReady && p.tempEmpty, invasionWave: this.enemy.preview(seat) };
     }
-    return { ...common, round: m.round, maxRounds: m.gd.lastRound, hp, teamHp,
+    return { ...common, round: m.round, maxRounds: m.gd.lastRound, hp, teamHp, opponentSeat: m.rivals()[seat],
       deadline: m.deadline, operator, monster, monsterStage: this.enemy.stageId, monsterBonds: this.enemy.gd.invasionBondView, monsterDisabled: [...this.enemy.disabledBonds] };
   }
 

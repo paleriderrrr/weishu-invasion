@@ -2,7 +2,10 @@ import { Match } from '../../../game_ops/server/match/Match.js';
 import { previewOf, bountySpawns } from '../../../game_ops/server/match/waves.js';
 import { FieldRunner } from '../../../game_ops/server/match/fields.js';
 import { planUnite } from '../../../game_ops/server/match/unite.js';
+import { uniteLeft } from '../../../game_ops/server/sim/spec.js';
 import { partnerOf, rivalOf, PREP_MS } from '../../shared/duo.js';
+
+const reachedGate = leak => leak.goalReached === true && leak.counted !== false && !leak.uniteRuntime;
 
 export class OperatorMatch extends Match {
   // Native Match owns the draft, economy, preparation, AI, battles and settlement.
@@ -22,30 +25,84 @@ export class OperatorMatch extends Match {
     return ids;
   }
 
-  nextEnemiesFor(p) {
-    if (this.phase !== 'PREP' || !this.enemies || !this.wave) return super.nextEnemiesFor(p);
-    if (!p.alive) return [];
-    const attacker = this.rivals()[p.seat];
+  _startRoundAfterOffers(round) {
+    this._duelWaves = null;
+    super._startRoundAfterOffers(round);
+    if (this.wave) this.wave = this.waveFrom(null);
+  }
+
+  waveFrom(attacker) {
     const incoming = attacker == null ? { spawns: [], routes: [] } : this.enemies.outgoing(attacker, this.gd, this.round);
-    const wave = { ...this.wave, ...incoming, actions: [] };
+    return { ...this.wave, ...incoming, sourceId: null, actions: [], invasionWave: true,
+      timeLimit: Math.max(90, this.wave.timeLimit) };
+  }
+
+  nextEnemiesFor(p) {
+    if (!this.enemies || !this.wave || this._duelWaves) return super.nextEnemiesFor(p);
+    if (!p.alive) return [];
+    const wave = this.waveFrom(this.rivals()[p.seat]);
     return previewOf([...wave.spawns, ...bountySpawns(this.gd, this.round, wave, p.bounties, p.playerId)]);
+  }
+
+  _normalOpts(p, options) {
+    if (!options?.preview) return super._normalOpts(p, options);
+    const base = this.wave;
+    // The native rehearsal reads the shared template. Give it this defender's matchup for the synchronous build.
+    this.wave = this._duelWaves?.get(p.seat) ?? this.waveFrom(this.rivals()[p.seat]);
+    try { return super._normalOpts(p, options); }
+    finally { this.wave = base; }
   }
 
   _pullOpsWaveNow() {
     const rivals = this.rivals();
-    this.wave = { ...this.wave, sourceId: null, actions: [], spawns: [], invasionWave: true, timeLimit: Math.max(90, this.wave.timeLimit) };
-    this._duelWaves = new Map(this.alivePlayers().map(p => {
-      const attacker = rivals[p.seat];
-      const incoming = attacker === null ? { spawns: [], routes: [] } : this.enemies.outgoing(attacker, this.gd, this.round);
-      return [p.seat, { ...this.wave, ...incoming }];
-    }));
+    this.wave = this.waveFrom(null);
+    this._duelWaves = new Map();
+    for (const attacker of this.alivePlayers()) {
+      const defender = rivals[attacker.seat];
+      if (defender !== null) this._duelWaves.set(defender, this.waveFrom(attacker.seat));
+    }
+  }
+
+  _defaultWatch() {
+    if (this.phase !== 'UNITE') return super._defaultWatch();
+    this.watchers.clear();
+    for (const p of this._viewers()) {
+      const field = this.fields.find(f => f.players.includes(p.playerId)) ??
+        this.fields.find(f => f.leakerId === p.playerId) ??
+        this._watchTargetField(p, this.fields) ?? this.fields[0];
+      if (field) {
+        this.watchers.set(p.playerId, field.fieldId);
+        if (p.connected) this._sendField(p.playerId, field.fieldId);
+      }
+    }
+  }
+
+  _uniteLeft(p) {
+    if (this.phase !== 'UNITE') return null;
+    const id = p?.playerId;
+    const field = this.fields.find(f => f.leakerId === id);
+    if (!field) return null;
+    const extra = this.unitePlan.notReentered.get(id) || 0;
+    if (field.battle.finished) {
+      const result = this.runner?.resultOf(field) ?? field.battle.result();
+      if (result.synthetic) return this.lastResults.get(id).leaked.length;
+      return extra + this.assistLeaks(field, result).length;
+    }
+    const sent = this.unitePlan.leaked.filter(l => l.sourcePlayerId === id).length;
+    const standing = uniteLeft(field.battle)?.[id] ?? (field.battle.started ? 0 : sent);
+    return extra + Math.min(standing, sent);
+  }
+
+  assistLeaks(field, result) {
+    const leaks = result.perPlayer[field.players[0]]?.leaked || [];
+    return leaks.filter(leak => leak.sourcePlayerId === field.leakerId && reachedGate(leak));
   }
 
   _afterCombat() {
     if (this.phase !== 'COMBAT') return;
     const lanes = [];
     for (const [id, result] of this.lastResults) {
-      result.leaked = result.leaked.filter(l => l.counted !== false && l.goalReached === true);
+      result.leaked = result.leaked.filter(reachedGate);
       if (!result.leaked.length) continue;
       const p = this.players.get(id), helper = this.order[partnerOf(p.seat)];
       if (!p.alive || !helper.alive) continue;
@@ -64,22 +121,22 @@ export class OperatorMatch extends Match {
       const opts = this._uniteOpts(lane, this.wave.timeLimit);
       opts.fieldId = fieldId;
       opts.flags.duelGateLeaks = true;
-      return { fieldId, kind: 'unite', players: [helper.playerId], battle: this.newBattle(opts), live: true };
+      return { fieldId, kind: 'unite', players: [helper.playerId], leakerId: lane.leakers[0].playerId,
+        battle: this.newBattle(opts), live: true };
     });
     this.deadline = this.sched.now() + this.wave.timeLimit * 1000 / this.gameSpeed;
     this._defaultWatch();
     this.markPublic();
-    this.runner = new FieldRunner(this, this.fields, { onDone: runner => {
+    this.runner = new FieldRunner(this, this.fields, { onTick: runner => {
+      if (runner.ticks % 30 === 0) this.markPublic();
+    }, onDone: runner => {
       const perPlayer = {};
       for (const field of this.fields) {
         const result = runner.resultOf(field);
         this._collectSimErrors(field, result);
         const id = field.players[0], pp = result.perPlayer[id];
-        if (pp) perPlayer[id] = { ...pp, leaked: pp.leaked.filter(l => l.goalReached === true) };
-        if (result.synthetic) {
-          const owner = this.order[partnerOf(this.players.get(id).seat)].playerId;
-          plan.notReentered.set(owner, this.lastResults.get(owner).leaked.length);
-        }
+        if (pp) perPlayer[id] = { ...pp, leaked: this.assistLeaks(field, result) };
+        if (result.synthetic) plan.notReentered.set(field.leakerId, this.lastResults.get(field.leakerId).leaked.length);
         field.live = false;
       }
       this.settle(plan, { perPlayer, unspawned: [] });

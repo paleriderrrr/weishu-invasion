@@ -161,7 +161,8 @@ export function DuoScreen() {
       ${prep ? html`<nav class="duo-camps" aria-label=${t('攻防备战')}>
         ${[
           ['operator', 'shield', t('干员部署')],
-          ['monster', 'sword', t('出怪阵型')],
+          ['monster', 'sword', Number.isInteger(state.opponentSeat)
+            ? t('出怪阵型') + ' · ' + seatName(state.opponentSeat) : t('出怪阵型')],
         ].map(([camp, icon, label]) => html`<${Button} key=${camp} size="sm"
           class=${'duo-camp duo-camp--' + camp} icon=${icon}
           aria-pressed=${side === camp ? 'true' : 'false'}

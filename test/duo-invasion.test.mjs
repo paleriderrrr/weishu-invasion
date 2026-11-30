@@ -284,6 +284,44 @@ test('tiles drive gate and delay, the far group reaches the native simulator at 
   assert.ok(field.enemies.length > 0);
 });
 
+test('all four attackers send their own group only to the paired opponent in prep, rehearsal and combat', t => {
+  const m = room(t), used = new Set(), groups = [];
+  const rivals = [2, 3, 0, 1];
+  for (const p of m.ops.order) {
+    const card = affordable(m, c => !used.has(c.chessId));
+    assert.ok(card);
+    used.add(card.chessId);
+    stock(m, p.seat, card);
+    buy(m, p.seat, 0);
+    deploy(m, p.seat, m.enemy.plan.pen.tiles[0]);
+    groups[p.seat] = m.view(p.seat).monster.invasionWave[0];
+  }
+  for (const p of m.ops.order) {
+    const attacker = rivals[p.seat], group = groups[attacker], view = m.view(p.seat);
+    assert.equal(view.opponentSeat, attacker);
+    assert.deepEqual(view.operator.priv.nextEnemies.map(e => [e.enemyKey, e.count]), [[group.enemyKey, group.count]]);
+    const rehearsal = m.ops._normalOpts(p, { preview: true });
+    assert.deepEqual(rehearsal.spawns.map(s => [s.sourcePlayerId, s.enemyKey, s.count]),
+      [[m.ops.order[attacker].playerId, group.enemyKey, group.count]]);
+    act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  }
+  until(m, () => m.phase === 'duel' && m.ops.fields.every(f => f.battle.enemies.length));
+  for (const p of m.ops.order) {
+    const field = m.ops.fields.find(f => f.players.includes(p.playerId));
+    const attacker = rivals[p.seat];
+    assert.ok(field.battle.enemies.every(e => e.defId === groups[attacker].enemyKey
+      && e.sourcePlayerId === m.ops.order[attacker].playerId && e.ownerId === p.playerId));
+  }
+  until(m, () => m.phase === 'assist');
+  assert.equal(m.ops.fields.length, 4);
+  for (const p of m.ops.order) {
+    const field = m.ops.fields.find(f => f.leakerId === p.playerId);
+    const helper = m.ops.order[p.seat ^ 1];
+    assert.deepEqual(field.players, [helper.playerId]);
+    assert.equal(m.ops._uniteLeft(p), groups[rivals[p.seat]].count);
+  }
+});
+
 test('three and six distinct species trigger native bonds without changing the population of a group', t => {
   const m = room(t), e = m.enemy;
   let plan, cards;
@@ -333,6 +371,44 @@ test('a blue-gate leak enters only its own teammate’s field and costs the leak
   until(m, () => m.phase === 'assist');
   assert.deepEqual(m.ops.fields.map(f => f.players), [['duo-1']]);
   until(m, () => m.ops.phase === 'SETTLE');
+  const next = m.view(0).hp;
+  assert.ok(next[0] < hp[0]);
+  assert.deepEqual(next.slice(1), hp.slice(1));
+});
+
+test('independent team assists watch the correct lane and only the lane leaking twice loses life', t => {
+  const m = room(t), card = affordable(m);
+  for (const attacker of [1, 2]) {
+    stock(m, attacker, card);
+    buy(m, attacker, 0);
+    deploy(m, attacker, m.enemy.plan.pen.tiles[0]);
+  }
+  const hp = m.view(0).hp;
+  for (const p of m.ops.order) act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  until(m, () => m.phase === 'assist');
+  assert.equal(m.view(0).operator.field.fieldId, 'u:duo-1');
+  assert.equal(m.view(3).operator.field.fieldId, 'u:duo-2');
+  // Even a re-entry that has not spawned by the deadline cannot cost life.
+  const second = m.ops.fields.find(f => f.leakerId === 'duo-3');
+  second.battle.forceEnd('timeout');
+  assert.equal(m.ops._uniteLeft(m.ops.order[3]), 0);
+  until(m, () => m.ops.phase === 'SETTLE');
+  const next = m.view(0).hp;
+  assert.ok(next[0] < hp[0]);
+  assert.deepEqual(next.slice(1), hp.slice(1));
+});
+
+test('a defender whose teammate is out takes the first-line loss without an assist', t => {
+  const m = room(t), card = affordable(m);
+  m.ops.order[1].eliminate(1);
+  stock(m, 2, card);
+  buy(m, 2, 0);
+  deploy(m, 2, m.enemy.plan.pen.tiles[0]);
+  assert.equal(m.view(3).opponentSeat, null);
+  const hp = m.view(0).hp;
+  for (const p of m.ops.alivePlayers()) act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  until(m, () => m.phase === 'assist' || m.ops.phase === 'SETTLE');
+  assert.equal(m.ops.phase, 'SETTLE');
   const next = m.view(0).hp;
   assert.ok(next[0] < hp[0]);
   assert.deepEqual(next.slice(1), hp.slice(1));
