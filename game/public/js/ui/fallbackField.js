@@ -568,6 +568,15 @@ export function createFallbackView(host, opts = {}) {
       const el = root.querySelector(`[data-uid="${Number(uid)}"]`);
       return el ? el.getBoundingClientRect() : null;
     },
+    hidePrepModelForPortrait(uid, tile) {
+      const el = root.querySelector(`.ff-piece[data-uid="${Number(uid)}"]`);
+      if (!el) return false;
+      const show = !!tile && st.mode === 'prep' && st.camera !== 'pen' && !st.priv?.ready
+        && st.drag?.uid !== uid && !st.held.has(uid)
+        && st.priv?.board?.some(p => p.uid === uid && p.row === tile.row && p.col === tile.col);
+      el.style.opacity = show ? '0' : '';
+      return show;
+    },
     /** Client geometry of a tile: centre, px per tile, corners (board tiles and 整备区 slots of the prep layout). */
     tileScreen(row, col) {
       const L = layout();

@@ -1,5 +1,5 @@
 import { loadNativeData } from './nativeData.js';
-import { GroupCounts } from './groupCounts.js';
+import { GroupPortraits } from './groupPortraits.js';
 // Mount the invasion client's original GameScreen. All its HUD, shop and pointer input live in that client.
 import { render, h, Fragment } from '/vendor/preact.module.js';
 import { GameScreen } from '/duo/native/monster/public/js/screens/game.js';
@@ -60,7 +60,7 @@ async function start() {
   host.addEventListener('duo-update', sync);
   window.addEventListener('pagehide', () => host.removeEventListener('duo-update', sync), {once: true});
   document.getElementById('boot')?.remove();
-  render(h(Fragment, {}, h('link', { rel: 'stylesheet', href: '/duo/groupCounts.css' }),
-    h(GameScreen), h(GroupCounts), h(ToastHost), h(UiHosts)), document.getElementById('app'));
+  render(h(Fragment, {}, h('link', { rel: 'stylesheet', href: '/duo/groupPortraits.css' }),
+    h(GameScreen), h(GroupPortraits), h(ToastHost), h(UiHosts)), document.getElementById('app'));
 }
 start().catch(error => { document.getElementById('boot-err').textContent = error.message; console.error(error); });

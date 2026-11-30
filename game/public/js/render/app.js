@@ -2397,6 +2397,17 @@ export async function createFieldView(host, options = {}) {
      */
     marchIntoGates,
     marchReset,
+    /** Swap the resting model for the 2v2 group portraits. Tile picking and drag still use this piece. */
+    hidePrepModelForPortrait(uid, tile) {
+      const v = views.get('p:' + uid);
+      if (!v?.body) return false;
+      const projected = tile && prepXf.toDisp(tile.row, tile.col);
+      const show = !!projected && mode === 'prep' && camKind === 'prep' && !lastPrep?.ps?.ready
+        && dragState?.uid !== uid && !held.has(uid) && !v._tween
+        && Math.round(v.x) === projected.col && Math.round(v.y) === projected.row;
+      v.root.renderable = v.hud.renderable = v.shadow.renderable = !show;
+      return show;
+    },
     tileScreen(row, col) {
       if (destroyed || !Number.isInteger(row) || !Number.isInteger(col)) return null;
       const d = mode === 'prep' ? prepXf.toDisp(row, col) : { row, col };
