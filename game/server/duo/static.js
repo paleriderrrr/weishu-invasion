@@ -8,16 +8,18 @@ const handlers = new Map();
 
 // Keep public/js and shared as siblings, as they are in each original client.
 export async function serveDuoNative(req, res, rawPath, query) {
-  if (rawPath === '/duo/monster-screen') {
-    const original = await readFile(new URL('../../public/index.html', import.meta.url), 'utf8');
-    const shell = original.replaceAll('href="/css/', 'href="/duo/native/monster/public/css/')
-      .replaceAll('/js/main.js', '/duo/monster.js');
+  const screen = /^\/duo\/(monster|operator)-screen$/.exec(rawPath);
+  if (screen) {
+    const side = screen[1];
+    const original = await readFile(new URL(side === 'operator' ? '../../../game_ops/public/index.html' : '../../public/index.html', import.meta.url), 'utf8');
+    const shell = original.replaceAll('href="/css/', 'href="/duo/native/' + side + '/public/css/')
+      .replaceAll('/js/main.js', '/duo/' + side + '.js');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(req.method === 'HEAD' ? undefined : shell);
     return true;
   }
   // The native app and its hooks must use the same Preact instance as the original import map.
-  const vendor = /^\/duo\/native\/monster\/public\/vendor\/(preact|hooks|htm)\.module\.js$/.exec(rawPath);
+  const vendor = /^\/duo\/native\/(?:operator|monster)\/public\/vendor\/(preact|hooks|htm)\.module\.js$/.exec(rawPath);
   if (vendor) {
     const url = '/vendor/' + vendor[1] + '.module.js';
     const code = vendor[1] === 'htm' ? "export { default } from '" + url + "';" : "export * from '" + url + "';";

@@ -3,11 +3,90 @@
   gap: 8px; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
   color: var(--text, #eee); font: 15px/1.4 var(--font-body, sans-serif);
 }
-.duo-screen header, .duo-screen .bar, .duo-screen .controls, .duo-screen .row {
+.duo-screen .bar, .duo-screen .controls, .duo-screen .row {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
-.duo-screen header { justify-content: space-between; border-bottom: 1px solid #ffffff36; }
-.duo-screen h1 { font-size: 23px; margin: 0; }
+.duo-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-inline: 3px;
+}
+.duo-camps {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-glass);
+}
+.duo-camp--operator { --camp-accent: #21c5a6; }
+.duo-camp--monster { --camp-accent: var(--red-premium); }
+.duo-toolbar .btn, .duo-settings-dialog .btn {
+  height: auto;
+  min-height: max(36px, .42rem);
+  font-size: max(12px, calc(.16 * var(--t)));
+}
+.duo-toolbar .btn::after { inset: -2px; transform: none; }
+.duo-camp.btn {
+  min-width: 0;
+  padding: 4px clamp(8px, .16rem, 16px);
+  gap: .45em;
+  --btn-bg: var(--bg-1);
+  --btn-bg-hover: var(--bg-3);
+  --btn-bd: transparent;
+  --btn-bd-hover: var(--camp-accent);
+  --btn-glow: color-mix(in srgb, var(--camp-accent) 25%, transparent);
+  --bk-c: var(--camp-accent);
+  --camp-indicator: transparent;
+  --camp-hatch: transparent;
+  --camp-surface: var(--btn-bg);
+  --camp-plate:
+    linear-gradient(var(--camp-indicator), var(--camp-indicator)) bottom / 100% 2px no-repeat,
+    repeating-linear-gradient(-55deg, var(--camp-hatch) 0 2px, transparent 2px 5px) right / .18rem 100% no-repeat,
+    linear-gradient(var(--camp-surface), var(--camp-surface));
+  background: var(--camp-plate);
+}
+.duo-camp.btn:not(:disabled):hover { --camp-surface: var(--btn-bg-hover); }
+.duo-camp .btn__icon { flex: none; color: var(--camp-accent); }
+.duo-camp .btn__label { white-space: normal; text-align: center; }
+.duo-camp.btn[aria-pressed="true"] {
+  --btn-fg: var(--text-hi);
+  --btn-bg: color-mix(in srgb, var(--camp-accent) 16%, var(--bg-1));
+  --btn-bg-hover: color-mix(in srgb, var(--camp-accent) 24%, var(--bg-1));
+  --btn-bd: color-mix(in srgb, var(--camp-accent) 53%, var(--line-2));
+  --camp-indicator: var(--camp-accent);
+  --camp-hatch: var(--btn-glow);
+}
+/* Keep the shared invasion theme on the surrounding HUD while giving each switch its own plate. */
+html[data-camp="monster"] .duo-camp.btn {
+  --invasion-panel: var(--camp-plate);
+  --invasion-surface: var(--camp-surface);
+  --invasion-edge: var(--btn-bd);
+  --invasion-frame: inset 0 0 transparent;
+  --invasion-ink: var(--btn-fg);
+  text-shadow: none;
+}
+html[data-camp="monster"] .duo-camp .btn__icon { --invasion-ink: var(--camp-accent); }
+.duo-settings.btn {
+  flex: none;
+  width: max(36px, .42rem);
+  margin-left: auto;
+}
+.duo-settings .btn__label { display: flex; }
+.duo-settings .btn__icon { width: 18px; height: 18px; }
+.sp-coarse :is(.duo-toolbar, .duo-settings-dialog) .btn { min-height: 44px; }
+.sp-coarse .duo-settings.btn { min-width: 44px; }
+.duo-settings-dialog .modal__body { display: grid; gap: .15rem; }
+.duo-room-info { display: grid; gap: .08rem; }
+.duo-room-score {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .05rem .12rem;
+  color: var(--text-hi);
+}
 .duo-screen h2 { font-size: 18px; margin: 4px 0; }
 .duo-screen a, .duo-screen .notice { color: #f6d68e; }
 .duo-screen button:not(.btn), .duo-screen select, .duo-screen input {
@@ -15,16 +94,14 @@
   border-radius: 2px; padding: 4px 9px; max-width: 100%; min-height: 30px;
 }
 .duo-screen button { cursor: pointer; }
-.duo-screen button.primary, .duo-screen button[aria-pressed=true] { color: #171715; background: #eac574; }
+.duo-screen button.primary { color: #171715; background: #eac574; }
 .duo-screen button:disabled { opacity: .48; cursor: default; }
-.duo-screen .score { margin-left: auto; }
 .duo-screen .duo-workspace { flex: 1; display: grid; grid-template-columns: minmax(0,1fr) clamp(230px,25vw,360px); min-height: 280px; gap: 10px; }
 .duo-arena { position: relative; flex: 1; overflow: hidden; min-height: 240px; background: #11171b; }
 .duo-field { position: absolute; inset: 0; touch-action: none; }
 .duo-field canvas { display: block; }
 .duo-arena .field-note, .duo-screen .notice:not(:empty) { position: absolute; bottom: 8px; left: 12px; padding: 5px 9px; background: #14191ee6; pointer-events: none; }
 .duo-tools { min-height: 0; overflow: auto; background: #171c20e6; padding: 10px; border-left: 2px solid #b6a173; }
-.duo-camps { margin-bottom: 10px; }
 .duo-preparation { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .duo-preparation h2 { font-size: 14px; font-weight: 600; display: flex; align-items: baseline; gap: 6px; margin: 4px 0 0; }
 .duo-preparation .controls { gap: 5px; }
@@ -45,7 +122,7 @@
 
 .duo-tools .controls > select { min-width: 0; }
 .duo-tools small { display: block; color: #c4cbd0; }
-.duo-screen footer { max-height: 70px; overflow: auto; }
+.duo-screen > footer { max-height: 70px; overflow: auto; }
 .duo-screen .room { margin: auto; padding: 24px; background: #1b2026e8; }
 .duo-screen .seat { margin-right: 12px; }
 @media (orientation: portrait) {
@@ -54,7 +131,6 @@
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .duo-screen { gap: 3px; padding-block: 3px; }
-  .duo-screen h1 { font-size: 16px; }
   .duo-screen .duo-workspace, .duo-arena { min-height: 170px; }
 }
 

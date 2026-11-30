@@ -12,7 +12,7 @@ export function duoRouter() {
     let body = '';
     for await (const chunk of req) {
       body += chunk;
-      if (body.length > 4096) return reply(413, { error: 'REQUEST' });
+      if (body.length > 64 * 1024) return reply(413, { error: 'REQUEST' });
     }
     let a;
     try {

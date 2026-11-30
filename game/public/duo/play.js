@@ -1,10 +1,8 @@
 import { useState, useEffect, useRef, useLayoutEffect } from '../vendor/hooks.module.js';
-import { NativeField, fieldClient } from './field.js';
-import { Button, TierChip, html } from '../js/ui/components.js';
-import { Img } from '../js/ui/gameComponents.js';
-import { chessAvatarUrl } from '../js/ui/assetUrls.js';
+import { Button, Modal, html } from '../js/ui/components.js';
+import { GIcon } from '../js/ui/gameComponents.js';
 import { t } from '../../shared/i18n.js';
-import { partnerOf, teamOf } from '../../shared/duo.js';
+import { teamOf } from '../../shared/duo.js';
 
 let refresh;
 let side = 'operator';
@@ -21,13 +19,13 @@ function restore() {
 }
 let state,
   catalog,
-  selected,
-  direction = 'RIGHT',
   message = '',
+  errorCode = '',
   pending = false;
 const seatName = (i) => (teamOf(i) === 0 ? 'A' : 'B') + ((i % 2) + 1) + (state?.bots?.[i] ? ' · AI' : '');
 const phaseName = () =>
   ({
+    operator: t('干员部署'),
     waiting: t('等待玩家'),
     prep: t('攻防备战'),
     duel: t('单线对抗'),
@@ -38,7 +36,6 @@ function forget() {
   code = '';
   state = null;
   catalog = null;
-  selected = undefined;
   sessionStorage.removeItem('duo.room');
   paint();
 }
@@ -54,14 +51,16 @@ function send(type, extra = {}) {
 async function request(type, extra, round) {
   pending = true;
   try {
+    errorCode = '';
     const response = await fetch('/duo/api', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Duo-Seat': key },
-      body: JSON.stringify({ type, code, round, ...extra }),
+      body: JSON.stringify({ type, code, round, cursor: state?.operator?.cursor, ...extra }),
       signal: AbortSignal.timeout(7000),
     });
     const result = await response.json();
     if (!response.ok) {
+      errorCode = result.error;
       if (['ROOM', 'SEAT'].includes(result.error)) forget();
       const errors = {
         FULL: t('房间已满'),
@@ -80,13 +79,12 @@ async function request(type, extra, round) {
     }
     if (result.left) {
       forget();
-      return;
+      return true;
     }
     state = result;
     code = result.code;
     if (result.catalog) {
       catalog = result.catalog;
-      selected ||= catalog.ops.find((o) => o.tier <= state.operatorShop.level)?.id;
     }
     sessionStorage.setItem('duo.room', code);
     if (type !== 'view') message = '';
@@ -115,173 +113,72 @@ function enter() {
     </div>
   </section>`;
 }
-function field() {
-  const editable = () => state.phase === 'prep' && !state.ready[state.seat];
-  function tile({row, col}) {
-    if (!editable() || !catalog.tiles.some(t => t.row === row && t.col === col)) return;
-    const placed = state.units.find(u => u.chessId === selected);
-    if (placed && (placed.row !== row || placed.col !== col)) send('moveOperator', {id: selected, row, col});
-    else send('tile', {row, col, id: selected, dir: direction});
-  }
-  function select(piece) {
-    if (!editable()) return;
-    selected = piece.id;
-    direction = state.units.find(u => u.chessId === selected)?.dir || direction;
-    paint();
-  }
-  function drop(piece, {row, col}) {
-    if (editable() && piece) send('moveOperator', {id: piece.id, row, col});
-  }
-  return html`<${NativeField} side="operator" state=${state} catalog=${catalog}
-    onTile=${tile} onPiece=${select} onDrop=${drop} />`;
-}
-
-function MonsterScreen() {
+function CampScreen({camp, hidden}) {
   const host = useRef(null);
   useLayoutEffect(() => {
-    host.current.duoSeat = () => ({state, catalog, send, message});
+    host.current.duoSeat = () => ({state, catalog, send, message, errorCode});
     host.current.dispatchEvent(new Event('duo-update'));
   });
-  return html`<iframe class="duo-monster-screen" ref=${host} src="/duo/monster-screen" title=${t('出怪阵型')} />`;
+  return html`<iframe class="duo-monster-screen" hidden=${hidden} ref=${host} src=${'/duo/' + camp + '-screen'}
+    title=${camp === 'monster' ? t('出怪阵型') : t('干员部署')} />`;
 }
-const arrows = { RIGHT: '→', LEFT: '←', UP: '↑', DOWN: '↓' };
-
-function UnitCard({ unit, art, active, onClick }) {
-  const record = art?.data.chess[unit.chessId || unit.id];
-  const src = chessAvatarUrl(art?.assets.manifest, record);
-  return html`<button type="button" class="duo-unit-card" aria-pressed=${active} onClick=${onClick}>
-    <span class="duo-portrait"><${Img} src=${src} fallback=${unit.name[0]} />
-      <${TierChip} tier=${unit.tier} size="sm" />
-    </span>
-    <span class="duo-unit-label">${unit.name}</span>
-  </button>`;
-}
-
-function OperatorPreparation() {
-  const [art, setArt] = useState(null);
-  useEffect(() => {
-    let mounted = true;
-    fieldClient('operator', catalog.versionDir).then(client => { if (mounted) setArt(client); }).catch(() => {});
-    return () => { mounted = false; };
-  }, []);
-  const locked = state.ready[state.seat], shop = state.operatorShop;
-  const placed = state.units.find(u => u.chessId === selected);
-  function card(unit) {
-    function choose() {
-      selected = unit.id;
-      direction = state.units.find(u => u.chessId === selected)?.dir || direction;
-      paint();
-    }
-    return html`<${UnitCard} key=${unit.id} unit=${unit} art=${art} active=${selected === unit.id} onClick=${choose} />`;
-  }
-  return html`<section class="duo-preparation">
-    <div class="controls"><b>${t('干员本部')} Lv.${shop.level}</b> ${t('整备资金')} ${shop.funds}
-      ${shop.upgradeCost !== null && html`<${Button} size="sm" disabled=${locked || shop.funds < shop.upgradeCost}
-        onClick=${() => send('upgrade', {side: 'operator', level: shop.level})}>${t('升本')} · ${shop.upgradeCost}</${Button}>`}
-    </div>
-    <h2>${t('部署')} <small>${state.units.length}/${state.deployCap}</small></h2>
-    <div class="duo-roster">${state.units.map(p => card(catalog.ops.find(o => o.id === p.chessId)))}</div>
-    <h2>${t('本次候选')}</h2>
-    <div class="duo-offers">${catalog.ops.filter(u => u.tier <= shop.level).map(card)}</div>
-    <div class="controls"><select aria-label=${t('朝向')} value=${direction} disabled=${locked}
-      onChange=${e => { direction = e.target.value; if (placed) send('tile', {id: selected, row: placed.row, col: placed.col, dir: direction}); }}>
-      ${Object.entries(arrows).map(([dir, arrow]) => html`<option value=${dir}>${arrow}</option>`)}
-    </select>${placed && html`<${Button} size="sm" disabled=${locked}
-      onClick=${() => send('tile', {id: null, row: placed.row, col: placed.col})}>${t('撤下')}</${Button}>`}</div>
-  </section>`;
-}
-function room() {
-  const prep = state.phase === 'prep' && state.hp[state.seat] > 0,
-    over = state.phase === 'over';
-  const result =
+function room(prep) {
+  const result = state.phase !== 'over' ? null :
     state.teamHp[0] === state.teamHp[1]
       ? t('平局')
       : (state.teamHp[0] > state.teamHp[1] ? 'A' : 'B') + ' · ' + t('胜利');
-  return html`<div class="bar">
-      <strong>${t('房间码')} ${code} · ${seatName(state.seat)}</strong
-      ><span>${phaseName()} · ${state.round}/${state.maxRounds}</span>
-      <span class="score"
-        >${state.phase !== 'waiting' && state.hp.map((n, i) => seatName(i) + ' ' + n).join(' / ')}</span
-      >
-    </div>
-    ${state.phase === 'waiting'
+  return html`${state.phase === 'waiting'
       ? html`<section class="panel">
           <h2>${t('等待玩家')} · ${state.ready.length}/4</h2>
+          <p><b>${t('房间码')} ${code}</b> · ${seatName(state.seat)}</p>
           <p>${state.ready.map((_, i) => html`<span class="seat">${seatName(i)}</span>`)}</p>
           ${state.seat === 0 && html`<button class="primary" disabled=${pending} onClick=${() => send('fillBots')}>${t('用 AI 补满空位')}</button>`}
           <button onClick=${() => send('leave')}>${t('离开房间')}</button>
         </section>`
       : null}
-    ${prep && side === 'operator' && state.round === 1
-      ? html`<label class="controls"
-          >${t('开局策略')}
-          <select
-            aria-label=${t('开局策略')}
-            value=${state.bandId}
-            disabled=${state.ready[state.seat]}
-            onChange=${(e) => send('band', { id: e.target.value })}
-          >
-            ${catalog.bands.map(
-              (b) =>
-                html`<option value=${b.id} disabled=${b.id === state.partnerBand}>${b.name} · ${b.hp} HP</option>`,
-            )}
-          </select></label
-        >`
-      : null}
-    ${prep
-      ? html`<div class="bar" hidden=${side === 'monster'}>
-            <span
-              >${t('对手')} ${state.rival === null ? '—' : seatName(state.rival)} · ${t('队友')}
-              ${seatName(partnerOf(state.seat))}</span
-            >
-            <button class="primary" onClick=${() => send('ready', { value: !state.ready[state.seat] })}>
-              ${state.ready[state.seat] ? t('取消准备') : t('准备就绪')} ·
-              ${state.ready.filter(Boolean).length}/${state.hp.filter((n) => n > 0).length}
-            </button>
-            <b>${Math.max(0, Math.ceil((state.deadline - Date.now()) / 1000))} s</b>
-          </div>
-          <nav class="controls duo-camps">${['operator', 'monster'].map(camp => html`<${Button} size="sm" active=${side === camp}
-            onClick=${() => { side = camp; paint(); }}>${camp === 'operator' ? t('干员部署') : t('出怪阵型')}</${Button}>`)}</nav>
-          ${side === 'monster' ? html`<${MonsterScreen} />` : html`<div class="duo-workspace">${field()}
-            <aside class="duo-tools"><${OperatorPreparation} /></aside></div>`}`
-      : null}
-    ${state.battle ? field() : ['duel', 'assist'].includes(state.phase) && html`<p>${t('等待队友')}</p>`}
-    ${over
-      ? html`<h2>${result}</h2>
-          <button onClick=${forget}>${t('返回')}</button>`
-      : null}
-    ${state.history.length
-      ? html`<footer>
-          <h2>${t('回合记录')}</h2>
-          <ol>
-            ${state.history.map(
-              (h) =>
-                html`<li>
-                  ${t('首防漏怪')} ${h.leaks.map((n, i) => seatName(i) + ' × ' + n).join(' / ')} · ${t('协防失守')}
-                  ${h.damage.map((n, i) => seatName(i) + ' −' + n).join(' / ')}
-                </li>`,
-            )}
-          </ol>
-        </footer>`
-      : null}`;
+    ${state.operator && html`<${CampScreen} key="operator" camp="operator" hidden=${prep && side === 'monster'} />`}
+    ${prep && side === 'monster' && html`<${CampScreen} key="monster" camp="monster" />`}
+    ${state.phase === 'over' && html`<div class="bar"><b>${result}</b><button onClick=${forget}>${t('返回')}</button></div>`}`;
 }
 export function DuoScreen() {
   const [, update] = useState(() => { restore(); return 0; });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     refresh = update;
     if (code) send('join');
     const timer = setInterval(() => {
-      if (state && state.phase !== 'over') {
-        const battle = state.battle;
-        send('view', {fieldId: battle?.meta.fieldId, since: battle?.events.at(-1)?.gt});
-      }
+      if (state && state.phase !== 'over') send('view');
     }, 400);
     return () => { clearInterval(timer); refresh = null; };
   }, []);
+  const prep = state?.phase === 'prep' && state.hp[state.seat] > 0;
+  const closeSettings = () => setSettingsOpen(false);
   return html`<main class="duo-screen">
     <link rel="stylesheet" href="/duo/screen.css" />
-    <header><h1>${t('双人协防对抗')}</h1><a href="/">${t('返回大厅')}</a></header>
-    ${state && catalog ? room() : enter()}
+    <div class="duo-toolbar">
+      ${prep ? html`<nav class="duo-camps" aria-label=${t('攻防备战')}>
+        ${[
+          ['operator', 'shield', t('干员部署')],
+          ['monster', 'sword', t('出怪阵型')],
+        ].map(([camp, icon, label]) => html`<${Button} key=${camp} size="sm"
+          class=${'duo-camp duo-camp--' + camp} icon=${icon}
+          aria-pressed=${side === camp ? 'true' : 'false'}
+          onClick=${() => { side = camp; paint(); }}>${label}<//>`)}
+      </nav>` : null}
+      <${Button} size="sm" square=${true} class="duo-settings" title=${t('设置')} aria-label=${t('设置')}
+        aria-haspopup="dialog" aria-expanded=${settingsOpen ? 'true' : 'false'}
+        onClick=${() => setSettingsOpen(true)}><${GIcon} name="gear" class="btn__icon" /><//>
+    </div>
+    ${state && catalog ? room(prep) : enter()}
     <output class="notice" role="status">${message}</output>
+    <${Modal} open=${settingsOpen} onClose=${closeSettings} title=${t('设置')} class="duo-settings-dialog"
+      actions=${html`<${Button} size="sm" variant="secondary" onClick=${closeSettings}>${t('关闭')}<//>`}>
+      ${state ? html`<div class="duo-room-info">
+        <div><b>${t('房间码')} ${code}</b> · ${seatName(state.seat)}</div>
+        ${state.phase !== 'waiting' ? html`<div>${phaseName()} · ${t('回合')} ${state.round}/${state.maxRounds}</div>
+          <div class="duo-room-score">${state.hp.map((n, i) => html`<span key=${i}>${seatName(i)} ${n}</span>`)}</div>` : null}
+      </div>` : null}
+      <${Button} size="sm" variant="danger" icon="exit" block=${true} onClick=${() => location.assign('/')}>${t('返回大厅')}<//>
+    <//>
   </main>`;
 }

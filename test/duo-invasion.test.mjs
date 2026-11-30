@@ -4,241 +4,260 @@ import { LOBBY_DEFAULT_VERSION as version } from '../game/shared/versions.js';
 import { getVersionData, setData } from '../game/server/data.js';
 import { getVersionData as opsData, setData as setOps } from '../game_ops/server/data.js';
 import { createRng } from '../game/server/sim/rng.js';
+import { enemyKeyOfChess } from '../bridge/monster-identity.js';
 import { buildUniteWave } from '../game_ops/server/match/waves.js';
+import { Match } from '../game_ops/server/match/Match.js';
 
+process.env.OPS_MODE = '1';
 setData(getVersionData(version));
 const raw = opsData(version);
 setOps(raw);
 const { DuoMatch } = await import('../game/server/duo/match.js');
-const { formationStats, invasionSpawns, prepareInvasion } = await import('../game/server/duo/invasion.js');
-function room(seed = 1) {
-  const m = new DuoMatch(raw, seed);
-  for (let i = 0; i < 4; i++) m.join(0);
+const { groupWave, prepareInvasion } = await import('../game/server/duo/invasion.js');
+
+function until(m, done) {
+  for (let step = 0; !done(); step++) {
+    assert.ok(step < 15000 && m.sched.runNext(), 'stuck in ' + m.ops.phase);
+    assert.deepEqual(m.sched.errors, []);
+  }
+}
+function room(t, bots = false) {
+  const m = new DuoMatch(raw, 4);
+  t.after(() => m.dispose());
+  m.join(0);
+  if (bots) m.fillBots(0, 0);
+  else for (let seat = 1; seat < 4; seat++) m.join(0);
+  const o = m.ops;
+  assert.equal(o.phase, 'INFO_CHECK');
+  until(m, () => {
+    for (const p of o.order.filter(p => !p.isBot)) {
+      if (o.phase === 'INFO_CHECK' && !p.infoReady) act(m, p.seat, 'operator', 'g.infoReady', { setupRevision: o.setupRevision });
+      if (o.phase === 'BAND_DRAFT' && o.draftTurn() === p.playerId) {
+        const bandId = o.gd.bandIds().find(id => o.gd.bandAllowed(id) && !o.bandTaken(id, p.playerId));
+        act(m, p.seat, 'operator', 'g.band', { bandId });
+      }
+      if (o.phase === 'CUSTOM_CHECK' && p.diyBring == null) act(m, p.seat, 'operator', 'g.diyBring', { slots: [] });
+      if (o.phase === 'SP_DRAFT' && o.spTurn() === p.playerId) {
+        const { idx } = o.sp.cards.find(c => o.sp.taken[c.idx] == null);
+        act(m, p.seat, 'operator', 'g.choice', { idx });
+      }
+    }
+    return o.phase === 'PREP';
+  });
   return m;
 }
+function act(m, seat, side, intent, fields = {}, extra = {}) {
+  return m.edit(seat, { type: side, round: m.ops.round, intent, fields, ...extra }, m.sched.now());
+}
+function buy(m, seat, slot) {
+  const { shop, revision } = m.view(seat).monster;
+  act(m, seat, 'monster', 'g.buy', { slot }, { id: shop.slots[slot].id, revision });
+}
+// Control only the roll in tests that need a particular species. Purchase, move, merge and combat stay native.
+function stock(m, seat, card) {
+  const p = m.enemy.order[seat], price = m.enemy.gd.chessPrice(card.chessId);
+  p.shop.slots = p.shop.slots.map(() => ({ kind: 'chess', id: card.chessId, basePrice: price, sold: false }));
+  p.funds = 30;
+}
+function affordable(m, predicate = () => true) {
+  const { cards, groups, rounds } = m.enemy.plan;
+  return Object.entries(cards).find(([id, c]) => c.tier === 1 && groups[id].cost <= rounds[1].budget
+    && groups[id].original <= rounds[1].capacity && predicate(c))?.[1];
+}
+function deploy(m, seat, tile) {
+  const uid = m.enemy.order[seat].hand.find(Boolean).uid;
+  act(m, seat, 'monster', 'g.move', { uid, to: { area: 'board', row: tile.r, col: tile.c }, dir: 'LEFT' });
+}
 
-test('both shops and formations are controlled by the same seat throughout a longer prep', () => {
-  const m = room();
-  const p = m.players[0], id = m.plan.starter;
-  assert.ok(m.deadline >= 150_000 && m.deadline > m.gd.prepTime(1) * 1000);
-  m.edit(0, { type:'tile', id:'chess_char_1_01_a', row:9, col:4, dir:'RIGHT', round:1 }, 100_000);
-  const tile = m.plan.pen.tiles[5];
-  m.edit(0, { type:'position', id, row:tile.r, col:tile.c, round:1 }, 100_001);
-  assert.equal(m.view(0).slots[5], id);
-  assert.equal(p.units.length, 1);
-  assert.equal(m.players[1].slots[0], id);
-  assert.throws(() => m.edit(0, {type:'position', id, row:16, col:7, round:1}, 0));
-  p.enemyShop.funds = 100;
-  m.edit(0, {type:'upgrade', side:'enemy', level:1, round:1}, 0);
-  assert.equal(p.operatorShop.level,1);
-  assert.equal(p.enemyShop.level,2);
-  assert.equal(m.hp[0],m.gd.startLp(m.openingBands()[0]));
+test('operator briefing uses the original loadout validation and setup reroll', t => {
+  const m = new DuoMatch(raw, 4);
+  t.after(() => m.dispose());
+  m.join(0);
+  m.fillBots(0, 0);
+  act(m, 0, 'operator', 'room.loadout', { entries: {}, ops: {} });
+  assert.throws(() => act(m, 0, 'operator', 'room.loadout', { entries: { unknown: { skill: 1 } } }));
+  const revision = m.ops.setupRevision;
+  act(m, 0, 'operator', 'room.rerollSetup', { setupRevision: revision });
+  assert.equal(m.view(0).operator.pub.setupRevision, revision + 1);
+  assert.equal(m.ops.phase, 'INFO_CHECK');
 });
 
-test('dragging an operator changes its native tile atomically and preserves its facing', () => {
-  const m = room();
-  const id = 'chess_char_1_01_a';
-  m.edit(0, { type: 'tile', id, row: 9, col: 4, dir: 'LEFT', round: 1 }, 10);
-  m.edit(0, { type: 'moveOperator', id, row: 9, col: 3, round: 1 }, 20);
-  const [unit] = m.view(0).units;
-  assert.deepEqual([unit.row, unit.col, unit.dir], [9, 3, 'LEFT']);
-  assert.throws(() => m.edit(0, { type: 'moveOperator', id, row: 16, col: 7, round: 1 }, 30));
-  assert.deepEqual(m.view(0).units, [unit]);
-});
-
-test('native monster shop, bench and board share one atomic group inventory', () => {
-  const m = room(), p = m.players[0], id = m.plan.starter;
-  const uid = Object.keys(m.tiers).indexOf(id) + 1;
-  const intent = (name, fields) => m.edit(0, { type: 'monster', intent: name, round: 1, ...fields }, 1);
-  const group = m.plan.groups[id].size;
-  const bench = { area: 'hand', idx: 0 };
-  intent('g.move', { id, uid, to: bench });
-  assert.equal(p.packs[id], undefined);
-  assert.equal(p.bench[0].count, group);
-  const piece = { id, uid: p.bench[0].uid };
-  assert.throws(() => intent('g.move', { ...piece, to: { area: 'board', row: 16, col: 7 } }));
-  assert.equal(p.bench[0].uid, piece.uid);
-  const far = m.plan.pen.tiles.findIndex(t => t.delay === 45), { r, c } = m.plan.pen.tiles[far];
-  intent('g.move', { ...piece, to: { area: 'board', row: r, col: c }, dir: 'UP' });
-  assert.equal(p.slots[far], id);
-  assert.equal(p.packs[id], group);
-  assert.equal(p.monsterDirs[id], 'UP');
-  assert.equal(p.bench[0], null);
-  const buy = { id: p.enemyShop.offers[0], slot: 0, revision: p.enemyShop.revision };
-  assert.throws(() => intent('g.buy', { ...buy, revision: buy.revision - 1 }));
-  intent('g.buy', buy);
-  assert.equal(p.bench[0].count, m.plan.groups[buy.id].size);
-  intent('g.sell', { id: buy.id, uid: p.bench[0].uid });
-  assert.equal(p.bench[0], null);
-  assert.equal(p.packs[id], group);
-});
-
-test('native pen squares set the gate and absolute start time for fixed groups', () => {
-  const m = room(), [a,b] = Object.keys(m.tiers);
-  const packs = {[a]:2*m.plan.groups[a].size,[b]:2*m.plan.groups[b].size};
-  const {tiles,gates,bounds} = m.plan.pen;
-  assert.deepEqual(bounds,{r0:12,r1:17,c0:7,c1:13});
-  assert.equal(tiles.length,40);
-  for (const g of gates) assert.ok(!tiles.some(t => t.r === g.r && t.c === g.c));
-  const make = (left,right) => {
-    const slots = Array(tiles.length).fill(null);
-    slots[left]=a;
-    slots[right]=b;
-    return invasionSpawns(packs,slots,m.plan,m.inv,m.gd,2,7);
-  };
-  const near = tiles.findIndex(t=>t.delay===0 && t.gateIndex===0);
-  const lower = tiles.findIndex(t=>t.delay===0 && t.gateIndex===1);
-  const far = tiles.findIndex(t=>t.delay===45 && t.gateIndex===1);
-  assert.deepEqual(make(near,lower).spawns.map(s=>s.time),[0,0]);
-  const {spawns,routes}=make(near,far);
-  assert.deepEqual(spawns.map(s=>s.time),[0,45]);
-  assert.deepEqual(spawns.map(s=>s.count),[packs[a],packs[b]]);
-  assert.deepEqual(routes[spawns[1].routeIndex].start,[9,10]);
-  assert.equal(spawns[1].invasionBonds.gate,'lower');
-  assert.deepEqual(make(far,near).spawns.map(s=>s.enemyKey),[b,a]);
-  for (const [slot,tile] of tiles.entries()) {
-    const slots = Array(tiles.length).fill(null);
-    slots[slot] = a;
-    const [spawn] = invasionSpawns({[a]:packs[a]},slots,m.plan,m.inv,m.gd,2,1).spawns;
-    const dist=Math.min(...gates.map(g=>Math.abs(tile.r-g.r)+Math.abs(tile.c-g.c)));
-    assert.equal(spawn.time,7.5*(dist-1));
+test('native opening, band life and independent shops with an empty monster board for every human', t => {
+  const m = room(t);
+  assert.ok(m.ops instanceof Match);
+  for (const p of m.ops.order) {
+    const s = m.view(p.seat);
+    assert.equal(s.hp[p.seat], m.ops.gd.startLp(p.bandId));
+    assert.deepEqual(s.operator.priv, p.privateView());
+    assert.deepEqual(s.monster.board, []);
+    assert.deepEqual(s.monster.hand.filter(Boolean), []);
+    assert.deepEqual(s.monster.invasionWave, []);
+    assert.ok(s.monster.shop.slots.length > 0);
+    assert.ok(s.monster.shop.slots.every(slot => slot.price > 0));
   }
+  assert.ok(m.ops.deadline - m.sched.now() >= 150000);
+  m.enemy.order[0].funds = 30;
+  act(m, 0, 'monster', 'g.levelUp');
+  assert.equal(m.view(0).monster.shop.level, 2);
+  assert.equal(m.ops.order[0].shop.level, 1);
 });
 
-test('core thresholds, fixed slug numbers, calibrated stats and native assist payload', () => {
-  const m = room();
-  let plan, ids;
+test('monster prices match the operator tier for buying and selling ordinary and elite pieces', t => {
+  const m = room(t), g = m.enemy.gd, ops = m.ops.gd;
+  const tiers = new Set();
+  for (const card of Object.values(m.enemy.plan.cards)) {
+    const op = ops.visibleChess.find(id => ops.tierOf(id) === card.tier && !ops.isGolden(id));
+    for (const [a, b] of [[card.chessId, op], [g.goldenIdOf(card.chessId), ops.goldenIdOf(op)]]) {
+      assert.ok(g.chessPrice(a) > 0);
+      assert.equal(g.chessPrice(a), ops.chessPrice(b));
+      assert.equal(g.sellPrice(a), ops.sellPrice(b));
+    }
+    tiers.add(card.tier);
+  }
+  assert.deepEqual([...tiers].sort(), [1,2,3,4,5,6]);
+  const prior = m.view(0).monster, { price, id } = prior.shop.slots[0];
+  buy(m, 0, 0);
+  const piece = m.view(0).monster.hand.find(Boolean);
+  act(m, 0, 'monster', 'g.sell', { uid: piece.uid });
+  assert.equal(m.view(0).monster.funds, prior.funds - price + g.sellPrice(id));
+  assert.equal(m.view(0).monster.shop.slots[0], null);
+});
+
+test('a purchase clears just that slot; repeated clicks, insufficient funds and upgrades preserve the hole', t => {
+  const m = room(t), p = m.enemy.order[0], before = m.view(0).monster;
+  const op = m.ops.order[0].funds;
+  buy(m, 0, 0);
+  const after = m.view(0).monster;
+  assert.deepEqual(after.shop.slots, [null, ...before.shop.slots.slice(1)]);
+  assert.equal(after.funds, before.funds - before.shop.slots[0].price);
+  assert.equal(after.hand.filter(Boolean).length, 1);
+  assert.equal(m.ops.order[0].funds, op);
+  assert.throws(() => act(m, 0, 'monster', 'g.buy', { slot: 0 }, { id: before.shop.slots[0].id, revision: before.revision }), /SHOP_STALE/);
+  p.funds = 0;
+  assert.throws(() => buy(m, 0, 1), /NO_FUNDS/);
+  assert.deepEqual(m.view(0).monster.shop.slots, after.shop.slots);
+  p.funds = 30;
+  act(m, 0, 'monster', 'g.levelUp');
+  assert.equal(m.view(0).monster.shop.slots[0], null);
+  const funds = p.funds, refresh = m.view(0).monster.shop.refreshPrice;
+  act(m, 0, 'monster', 'g.refresh');
+  assert.ok(m.view(0).monster.shop.slots[0]?.id);
+  assert.equal(p.funds, funds - refresh);
+});
+
+test('the next round fills bought slots and retains the unsold frozen cards in place', t => {
+  const m = room(t);
+  buy(m, 0, 0);
+  act(m, 0, 'monster', 'g.freeze');
+  const retained = m.view(0).monster.shop.slots.slice(1).map(s => s.id);
+  for (const p of m.ops.order) act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  until(m, () => m.phase === 'prep' && m.ops.round === 2);
+  const view = m.view(0).monster;
+  assert.ok(view.shop.slots[0]?.id);
+  assert.deepEqual(view.shop.slots.slice(1).map(s => s.id), retained);
+  assert.equal(view.shop.frozen, false);
+  assert.equal(view.hand.filter(Boolean).length, 1);
+});
+
+test('third paid copy merges across hand and board and the real defender fields the stronger elite', t => {
+  const m = room(t), e = m.enemy, g = e.gd;
+  const card = affordable(m, c => enemyKeyOfChess(c.chessId, g) !== enemyKeyOfChess(g.goldenIdOf(c.chessId), g));
+  assert.ok(card, 'exercise a native elite with a different enemy key');
+  stock(m, 2, card);
+  buy(m, 2, 0);
+  deploy(m, 2, e.plan.pen.tiles[0]);
+  const before = e.outgoing(2, m.ops.gd, 1).spawns[0];
+  buy(m, 2, 1);
+  assert.equal(m.view(2).monster.hand.filter(Boolean).length, 1);
+  buy(m, 2, 2);
+  const view = m.view(2).monster;
+  assert.deepEqual(view.shop.slots, [null, null, null]);
+  assert.equal(view.funds, 30 - 3 * g.chessPrice(card.chessId));
+  assert.equal(view.board[0].id, g.goldenIdOf(card.chessId));
+  assert.equal(view.hand.filter(Boolean).length, 0);
+  assert.equal(view.invasionWave[0].count, before.count);
+  m.ops._pullOpsWaveNow();
+  const opts = m.ops._normalOpts(m.ops.order[0]), after = opts.spawns[0];
+  assert.equal(after.enemyKey, enemyKeyOfChess(view.board[0].id, g));
+  assert.ok(after.stats.maxHp > before.stats.maxHp || after.stats.atk > before.stats.atk);
+  assert.equal(after.count, before.count);
+  const battle = m.ops.newBattle(opts);
+  battle.start();
+  for (let i = 0; i < 10 && !battle.enemies.length; i++) battle.step();
+  assert.equal(battle.enemies[0].defId, after.enemyKey);
+  assert.ok(battle.enemies[0].maxHp > before.stats.maxHp || battle.enemies[0].base.atk > before.stats.atk);
+});
+
+test('tiles drive gate and delay, the far group reaches the native simulator at 45 seconds', t => {
+  const m = room(t), e = m.enemy, card = affordable(m);
+  stock(m, 2, card);
+  buy(m, 2, 0);
+  const tile = e.plan.pen.tiles.find(t => t.delay === 45 && t.gateIndex === 1);
+  deploy(m, 2, tile);
+  assert.equal(e.preview(2)[0].time, 45);
+  m.ops._pullOpsWaveNow();
+  const opts = m.ops._normalOpts(m.ops.order[0]);
+  assert.equal(opts.spawns[0].time, 45);
+  assert.equal(opts.spawns[0].invasionBonds.gate, 'lower');
+  assert.equal(m.ops._normalOpts(m.ops.order[1]).spawns.length, 0);
+  const field = m.ops.newBattle(opts);
+  field.start();
+  while (field.time < 44.9) field.step();
+  assert.equal(field.enemies.length, 0);
+  while (field.time < 45.1) field.step();
+  assert.ok(field.enemies.length > 0);
+});
+
+test('three and six distinct species trigger native bonds without changing the population of a group', t => {
+  const m = room(t), e = m.enemy;
+  let plan, cards;
   for (let seed = 1; seed <= 200; seed++) {
-    plan = prepareInvasion(m.inv, createRng(seed), m.gd);
-    ids = Object.keys(plan.cards).filter(id => plan.cards[id].bonds.includes('mon_main_slug'));
-    if (ids.length >= 6) break;
+    plan = prepareInvasion(e.gd, createRng(seed), m.ops.gd);
+    cards = Object.values(plan.cards).filter(c => c.bonds.includes('mon_main_slug'));
+    if (cards.length >= 6) break;
   }
-  assert.ok(ids.length >= 6);
-  const saw = [];
-  for (const n of [1,2,3,6]) {
-    const slots = ids.slice(0,n);
-    const packs = Object.fromEntries(slots.map(id => [id,plan.groups[id].size]));
-    const {spawns} = invasionSpawns(packs,slots,plan,m.inv,m.gd,0,4);
-    const stats = formationStats(packs,plan,m.inv,0,slots);
-    saw.push(spawns[0]);
-    assert.equal(stats.traits.mon_main_slug,n);
-    assert.equal(stats.tiers.mon_main_slug || 0,n===6 ? 2 : n===3 ? 1 : 0);
-    assert.equal(spawns[0].count,packs[ids[0]]);
-    const assist = buildUniteWave(m.gd, [{...spawns[0],counted:true}],1,90);
-    assert.deepEqual(assist.spawns[0].invasionBonds,spawns[0].invasionBonds);
-    assert.deepEqual(assist.spawns[0].stats,spawns[0].stats);
+  const first = cards[0], outputs = [];
+  for (const n of [1, 2, 3, 6]) {
+    const lineup = cards.slice(0,n).map((c,i) => ({ ...plan.pen.tiles[i], chessId: c.chessId, uid: i, sourcePlayerId: 'duo-2' }));
+    const spawn = groupWave(lineup, plan, e.gd, m.ops.gd, 1).spawns.find(s => s.lineup.uid === 0);
+    outputs.push(spawn.stats.maxHp);
+    assert.equal(spawn.invasionBonds.tiers.mon_main_slug || 0, n >= 6 ? 2 : n >= 3 ? 1 : 0);
+    assert.equal(spawn.count, plan.groups[enemyKeyOfChess(first.chessId, e.gd)].size);
+    const { spawns } = buildUniteWave(m.ops.gd, [{ ...spawn, counted: true }], 1, 90);
+    assert.deepEqual(spawns[0].stats, spawn.stats);
   }
-  assert.ok(saw[2].stats.maxHp > saw[1].stats.maxHp);
-  assert.ok(saw[3].stats.maxHp > saw[2].stats.maxHp);
-  assert.equal(saw[0].count,saw[3].count);
+  assert.ok(outputs[3] > outputs[2] && outputs[2] > outputs[1]);
 });
 
-test('seeded rooms have affordable openings, filter derived cards and resolve real leaks in assist', () => {
-  const m = room();
+test('the monster pool excludes derived enemies; AI buys its own opening on both sides', t => {
+  const m = room(t, true), e = m.enemy;
   const enemies = Object.values(raw.enemies);
-  const derived = new Set([...enemies.filter(e=>e.tokenOnly).map(e=>e.key),...enemies.flatMap(e=>e.summons || []),
-    ...Object.values(raw.bosses).flatMap(b=>b.parts || [])]);
-  let discounted = false;
-  for (let seed=1; seed<=64; seed++) {
-    const plan=prepareInvasion(m.inv,createRng(seed),m.gd);
-    assert.equal(plan.cards[plan.starter].tier,1);
-    assert.ok(plan.groups[plan.starter].cost<=plan.rounds[1].budget);
-    for (const [id,g] of Object.entries(plan.groups)) {
-      assert.ok(!derived.has(id) && g.size>=1 && g.size<=g.original);
-      if (g.size < g.original) discounted=true;
-    }
+  const derived = new Set([...enemies.filter(x => x.tokenOnly).map(x => x.key), ...enemies.flatMap(x => x.summons || []),
+    ...Object.values(raw.bosses).flatMap(b => b.parts || [])]);
+  for (const id of e.pool.entries.keys()) {
+    const key = enemyKeyOfChess(id, e.gd), group = e.plan.groups[key];
+    assert.ok(!derived.has(key) && group.size >= 1 && group.size <= group.original);
   }
-  assert.ok(discounted);
-  for (let seat=0;seat<4;seat++) m.edit(seat,{type:'ready', round:1, value:true},0);
-  assert.equal(m.phase,'duel');
-  m.tick(0,30000);
-  assert.equal(m.phase,'assist');
-  m.tick(0,30000);
-  assert.equal(m.round,2);
-  assert.ok(m.history[0].leaks.every(n=>n>0) && m.history[0].damage.every(n=>n>0));
-});
-
-test('the shop offers an affordable swap; the swap preserves position and stale edits preserve both groups', () => {
-  let checked = 0;
-  for (let seed = 1; seed <= 24; seed++) {
-    const m = room(seed), p = m.players[0], out = m.plan.starter;
-    const count = p.packs[out], limits = m.plan.rounds[1];
-    const affordable = id => id !== out && m.tiers[id] === 1 &&
-      m.plan.groups[id].cost <= limits.budget && m.plan.groups[id].original <= limits.capacity;
-    if (!Object.keys(m.tiers).some(affordable)) continue;
-    checked++;
-    const id = p.enemyShop.offers.find(affordable);
-    assert.ok(id);
-    const action = { type:'replace', id, out, count, round:1 };
-    assert.throws(() => m.edit(0,{...action,count:count+1},0));
-    assert.deepEqual(p.packs,{[out]:count});
-    const tile = m.plan.pen.tiles[6];
-    m.edit(0,{type:'position',id:out,row:tile.r,col:tile.c,round:1},0);
-    m.edit(0,action,0);
-    assert.deepEqual(p.packs,{[id]:m.plan.groups[id].size});
-    assert.equal(p.slots[6],id);
-    assert.throws(() => m.edit(0,action,0));
+  assert.deepEqual(m.view(0).bots, [false,true,true,true]);
+  until(m, () => m.ops.order.slice(1).every(p => p.ready));
+  for (const p of e.order.slice(1)) {
+    assert.ok(p.stats.buys > 0 && p.board.size > 0);
+    assert.ok(m.ops.order[p.seat].stats.buys > 0);
   }
-  assert.ok(checked > 0);
+  assert.deepEqual(e.preview(0), []);
 });
 
-test('a timeout while enemies are still walking does not trigger assist or charge life', () => {
-  const m = room();
-  m.startFirst();
-  for (const field of m.fields) {
-    while (!field.enemies.length && !field.finished) field.step();
-    field.forceEnd('timeout');
-    assert.ok(field.result().perPlayer['console-1'].leaked.some(l => l.goalReached === false));
-  }
-  m.tick(1);
-  assert.deepEqual(m.history[0].leaks,[0,0,0,0]);
-  assert.deepEqual(m.history[0].damage,[0,0,0,0]);
-});
-
-test('an assist timeout does not bill monsters still walking or waiting to enter', () => {
-  const m = room();
-  m.startFirst();
-  m.tick(0,30000);
-  assert.equal(m.phase,'assist');
-  for (const field of m.fields) field.forceEnd('timeout');
-  m.tick(1);
-  assert.ok(m.history[0].leaks.every(n => n > 0));
-  assert.deepEqual(m.history[0].damage,[0,0,0,0]);
-});
-
-test('a host fills only empty seats with bots; living bots play both sides and ready every round', () => {
-  const m = new DuoMatch(raw, 12);
-  m.join(0);
-  m.join(0);
-  assert.throws(() => m.fillBots(1,0));
-  m.fillBots(0,0);
-  assert.deepEqual(m.view(0).bots,[false,false,true,true]);
-  assert.deepEqual(m.view(0).ready,[false,false,true,true]);
-  assert.throws(() => m.fillBots(0,0));
-  for (let round=1;round<=3;round++) {
-    assert.equal(m.phase,'prep');
-    for (const seat of [2,3]) {
-      const p = m.players[seat], f = m.view(seat);
-      assert.ok(p.units.length && f.formation.count && p.ready);
-      assert.ok(f.formation.used <= f.budget && f.formation.space <= f.capacity);
-      assert.ok(p.units.every(u=>m.gd.tierOf(u.chessId)<=p.operatorShop.level));
-      assert.ok(Object.keys(p.packs).every(id=>m.tiers[id]<=p.enemyShop.level));
-    }
-    for (const seat of [0,1]) m.edit(seat,{type:'ready',round,value:true},0);
-    m.tick(0,30000);
-    if (m.phase==='assist') m.tick(0,30000);
-  }
-  assert.ok(m.players[2].operatorShop.level>1 && m.players[2].enemyShop.level>1);
-});
-
-test('a back-row group actually enters combat at 45 seconds', () => {
-  const m = room();
-  const cell=m.plan.pen.tiles.find(t=>t.delay===45);
-  m.edit(2,{type:'position',id:m.plan.starter,row:cell.r,col:cell.c,round:1},0);
-  m.startFirst();
-  const field=m.fields[0];
-  while(field.time < 44.9) field.step();
-  assert.equal(field.enemies.length,0);
-  while(field.time < 45.1) field.step();
-  assert.ok(field.enemies.length>0);
+test('a blue-gate leak enters only its own teammate’s field and costs the leaker life on the second breach', t => {
+  const m = room(t), e = m.enemy, card = affordable(m);
+  stock(m, 2, card);
+  buy(m, 2, 0);
+  deploy(m, 2, e.plan.pen.tiles[0]);
+  const hp = m.view(0).hp;
+  for (const p of m.ops.order) act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  until(m, () => m.phase === 'assist');
+  assert.deepEqual(m.ops.fields.map(f => f.players), [['duo-1']]);
+  until(m, () => m.ops.phase === 'SETTLE');
+  const next = m.view(0).hp;
+  assert.ok(next[0] < hp[0]);
+  assert.deepEqual(next.slice(1), hp.slice(1));
 });
