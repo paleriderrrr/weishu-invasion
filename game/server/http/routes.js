@@ -90,6 +90,7 @@ const wantsTraffic = (query) => /(?:^|&)traffic(?:=(?:1|true|yes))?(?:&|$)/i.tes
  *   plugin studio (server/studio/index.js), or none
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void}
  */
+import { serveDuoNative } from '../duo/static.js';
 import { duoRouter } from '../duo/http.js';
 
 export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null }) {
@@ -112,7 +113,9 @@ export function createRequestHandler({ serveStatic, health, log, trustProxy = 'a
       sendJson(req, res, 200, healthReport(health, withTraffic));
       return;
     }
-    await serveStatic(req, res, parts.rawPath, parts.query);
+    if (await serveDuoNative(req, res, parts.rawPath, parts.query)) return;
+    const path = /^\/duo(?:\/(?:index\.html)?)?$/.test(parts.rawPath) ? '/index.html' : parts.rawPath;
+    await serveStatic(req, res, path, parts.query);
   }
 
   return (req, res) => {

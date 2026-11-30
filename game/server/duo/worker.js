@@ -1,7 +1,7 @@
 import { parentPort } from 'node:worker_threads';
 import { randomBytes } from 'node:crypto';
 import { setData, getVersionData } from '../data.js';
-import { LOBBY_DEFAULT_VERSION } from '../../shared/versions.js';
+import { LOBBY_DEFAULT_VERSION, versionById } from '../../shared/versions.js';
 import { setData as setOps, getVersionData as opsData } from '../../../game_ops/server/data.js';
 
 // As in the version match host, install the season before loading simulation content.
@@ -59,19 +59,22 @@ function dispatch(a, key) {
     }
     if (a.type === 'fillBots') match.fillBots(seat, Date.now());
     else if (!['create', 'join', 'view'].includes(a.type)) match.edit(seat, a, Date.now());
-    const data = { code, ...match.view(seat) };
+    const data = { code, ...match.view(seat, a.fieldId, a.since) };
     if (['create', 'join'].includes(a.type)) {
       data.catalog = {
         traits: Object.fromEntries(match.inv.bondIds.map(id => {
           const bond = match.inv.bond(id, match.plan.overrides);
           return [id, { name: bond.name, desc: bond.desc, thresholds: bond.thresholds }];
         })),
+        versionDir: versionById(LOBBY_DEFAULT_VERSION).dir,
+        stages: { operator: match.scenario.stageId, monster: match.inv.mode.stages[0] },
         pen: match.plan.pen,
         tiles: match.base.maps[0],
         bands: match.bands.map((id) => ({ id, name: match.gd.band(id).name, hp: match.gd.startLp(id) })),
         ops: match.ops.map((id) => ({ id, name: match.raw.chess[id].name, tier: match.gd.tierOf(id) })),
         enemies: Object.keys(match.tiers).map((id) => ({
           id,
+          chessId: match.plan.cards[id].chessId,
           tier: match.tiers[id],
           group: match.plan.groups[id],
           name: match.plan.cards[id].name,

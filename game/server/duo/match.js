@@ -1,6 +1,7 @@
 import { getVersionData as invasionData } from '../data.js';
 import { GameData as InvasionData } from '../match/gamedata.js';
 import { randomBytes } from 'node:crypto';
+import { GEO } from '../../shared/constants.js';
 import { prepareBot } from './bot.js';
 import { prepareInvasion, formationCost, formationStats, invasionSpawns } from './invasion.js';
 import { createRng } from '../sim/rng.js';
@@ -50,6 +51,9 @@ export class DuoMatch {
       ready: false,
       bandId: null,
       units: [],
+      bench: Array(GEO.HAND_SIZE).fill(null),
+      monsterDirs: {},
+      nextBenchUid: 10000,
       packs: this.plan.starter ? { [this.plan.starter]: this.plan.groups[this.plan.starter].size } : {},
       slots: Array.from({ length: this.plan.pen.tiles.length }, (_, i) => i === 0 ? this.plan.starter ?? null : null),
       enemyShop: { level: 1, funds: 0, offers: [], revision: 0 },
@@ -97,7 +101,8 @@ export class DuoMatch {
       if (!this.hp[seat]) continue;
       p.enemyShop.funds += this.inv.income(this.round);
       p.operatorShop.funds += this.gd.income(this.round);
-      this.rollEnemies(p);
+      if (!p.enemyShop.frozen) this.rollEnemies(p);
+      p.enemyShop.frozen = false;
     }
     this.fields = [];
     for (const [seat, p] of this.players.entries()) {
@@ -138,7 +143,9 @@ export class DuoMatch {
       return;
     }
     requireRule(!p.ready, 'READY');
-    if (action.type === 'upgrade') {
+    if (action.type === 'monster') {
+      this.monsterAction(p, action);
+    } else if (action.type === 'upgrade') {
       requireRule(['enemy', 'operator'].includes(action.side), 'ACTION');
       const shop = action.side === 'enemy' ? p.enemyShop : p.operatorShop;
       const cost = (action.side === 'enemy' ? this.inv : this.gd).upgradeBase(shop.level);
@@ -189,9 +196,28 @@ export class DuoMatch {
       requireRule(count % this.plan.groups[id].size === 0, 'PACK');
       const formation = formationCost(packs, this.plan.groups);
       requireRule(formation.used <= ref.budget && formation.space <= ref.capacity, 'BUDGET');
-      if (count && !p.packs[id]) p.slots[p.slots.indexOf(null)] = id;
+      if (count && !p.packs[id]) {
+        const slot = action.row === undefined && action.col === undefined
+          ? p.slots.indexOf(null)
+          : this.plan.pen.tiles.findIndex(t => t.r === action.row && t.c === action.col);
+        requireRule(slot >= 0 && p.slots[slot] === null, 'TILE');
+        p.slots[slot] = id;
+      }
       if (!count && p.packs[id]) p.slots[p.slots.indexOf(id)] = null;
       p.packs = packs;
+    } else if (action.type === 'moveOperator') {
+      const from = p.units.find(u => u.chessId === action.id);
+      const { row, col } = action;
+      requireRule(from && this.base.maps[0].some(t => t.row === row && t.col === col), 'TILE');
+      const units = p.units.map(u => {
+        if (u === from) return { ...u, row, col, uid: row * 16 + col };
+        if (u.row !== row || u.col !== col) return u;
+        return { ...u, row: from.row, col: from.col, uid: from.uid };
+      });
+      const check = structuredClone(this.scenario);
+      check.players[0].units = units;
+      buildConsoleScenario(check, this.raw);
+      p.units = units;
     } else if (action.type === 'tile') {
       const { id, row, col, dir } = action;
       requireRule(
@@ -212,6 +238,60 @@ export class DuoMatch {
     } else throw new DuelError('ACTION');
   }
 
+  monsterAction(p, action) {
+    const { intent, id, revision, to, uid, dir } = action;
+    if (intent === 'g.freeze') {
+      p.enemyShop.frozen = !p.enemyShop.frozen;
+      return;
+    }
+    if (intent === 'g.buy') {
+      requireRule(revision === p.enemyShop.revision && p.enemyShop.offers[action.slot] === id && this.plan.groups[id], 'SHOP_STALE');
+      const idx = p.bench.indexOf(null);
+      requireRule(idx >= 0, 'LIMIT');
+      p.bench[idx] = { uid: p.nextBenchUid++, id, count: this.plan.groups[id].size };
+      return;
+    }
+    const index = p.bench.findIndex(v => v && v.uid === uid && v.id === id);
+    const slot = p.slots.indexOf(id);
+    const onBoard = index < 0 && slot >= 0 && uid === Object.keys(this.tiers).indexOf(id) + 1;
+    requireRule(typeof id === 'string' && (index >= 0 || onBoard), 'SHOP_STALE');
+    const count = onBoard ? p.packs[id] : p.bench[index].count;
+    const packs = { ...p.packs }, slots = [...p.slots], bench = [...p.bench];
+    if (onBoard) { delete packs[id]; slots[slot] = null; } else bench[index] = null;
+    if (intent === 'g.move' && to?.area === 'board') {
+      const dest = this.plan.pen.tiles.findIndex(t => t.r === to.row && t.c === to.col);
+      requireRule(dest >= 0, 'TILE');
+      const other = slots[dest];
+      if (other && other !== id) {
+        if (onBoard) slots[slot] = other;
+        else { bench[index] = { uid, id: other, count: packs[other] }; delete packs[other]; }
+      }
+      const existing = slots.indexOf(id);
+      if (existing >= 0) slots[existing] = null;
+      slots[dest] = id;
+      packs[id] = (packs[id] || 0) + count;
+    } else if (intent === 'g.move' && to?.area === 'hand') {
+      requireRule(Number.isInteger(to.idx) && to.idx >= 0 && to.idx < bench.length, 'TILE');
+      const other = bench[to.idx];
+      if (other && onBoard) {
+        const existing = slots.indexOf(other.id);
+        if (existing >= 0) slots[existing] = null;
+        slots[slot] = other.id;
+        packs[other.id] = (packs[other.id] || 0) + other.count;
+      } else if (other) bench[index] = other;
+      bench[to.idx] = { uid: onBoard ? p.nextBenchUid : uid, id, count };
+    } else requireRule(intent === 'g.sell', 'ACTION');
+    const cost = formationCost(packs, this.plan.groups);
+    const limits = this.plan.rounds[this.round];
+    requireRule(Object.keys(packs).length <= MAX_ENEMY_TYPES, 'PACK_LIMIT');
+    requireRule(cost.used <= limits.budget && cost.space <= limits.capacity, 'BUDGET');
+    if (onBoard && to?.area === 'hand') p.nextBenchUid++;
+    if (to?.area === 'board' && ['LEFT', 'RIGHT', 'UP', 'DOWN'].includes(dir)) p.monsterDirs[id] = dir;
+    p.bench = bench;
+    p.slots = slots;
+    p.packs = packs;
+  }
+
   makeField(seat, spawns, routes, assist = false) {
     const prior = assist ? this.first[seat]?.unitsEnd || [] : [];
     const units = this.players[seat].units.map((u) => {
@@ -220,6 +300,7 @@ export class DuoMatch {
     });
     const spec = {
       ...this.base.spec,
+      fieldId: [this.round, seat, assist ? 'assist' : 'duel'].join('-'),
       version: LOBBY_DEFAULT_VERSION,
       round: this.round,
       seed: this.round,
@@ -247,6 +328,7 @@ export class DuoMatch {
     };
     const battle = createBattleFromSpec(spec, this.ds, { quiet: true });
 
+    battle.duoEvents = [];
     battle.start();
     return battle;
   }
@@ -272,7 +354,11 @@ export class DuoMatch {
     if (this.phase === 'prep' && now >= this.deadline) this.startFirst();
     if (this.phase !== 'duel' && this.phase !== 'assist') return;
     for (const b of this.fields) {
-      if (b) for (let i = 0; i < steps && !b.finished; i++) b.step();
+      if (!b || b.finished) continue;
+      for (let i = 0; i < steps && !b.finished; i++) b.step();
+      const ev = b.drainEvents();
+      if (ev.length) b.duoEvents.push({ gt: b.time, ev });
+      while (b.duoEvents.length && b.duoEvents[0].gt < b.time - 2) b.duoEvents.shift();
     }
     if (this.fields.some((b) => b && !b.finished)) return;
     if (this.phase === 'duel') {
@@ -323,7 +409,7 @@ export class DuoMatch {
     return [this.hp[0] + this.hp[1], this.hp[2] + this.hp[3]];
   }
 
-  view(seat) {
+  view(seat, fieldId, since) {
     const p = this.players[seat];
     const b = this.fields[seat];
     const ref = this.plan.rounds[this.round];
@@ -343,6 +429,8 @@ export class DuoMatch {
       ready: this.players.map((v) => v.ready),
       seat,
       units: p.units,
+      bench: p.bench,
+      monsterDirs: p.monsterDirs,
       packs: p.packs,
       slots: p.slots,
       enemyShop: {
@@ -356,11 +444,11 @@ export class DuoMatch {
       referenceCount: ref.count,
       formation,
       capacity: ref.capacity,
-      board: b
-        ? b.units
-            .filter((u) => u.deployed && u.alive && !u.hidden)
-            .map((u) => ({ name: u.name || u.defId, side: u.side, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp }))
-        : [],
+      battle: b ? {
+        meta: b.fieldMeta(),
+        snapshot: b.snapshot(),
+        events: b.duoEvents.filter(f => fieldId !== b.fieldId || !Number.isFinite(since) || f.gt > since),
+      } : null,
     };
   }
 }

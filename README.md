@@ -11,7 +11,7 @@ python setup-duo.py
 npm run duo
 ```
 
-打开 [本机 2V2 房间](http://localhost:3000/duo/)。房主将终端显示的局域网地址加上 `/duo/`，连同房间码发给另外三人。若已有上游 v1.2.0 完整包，可运行 `python setup-duo.py "4v4-windows-v1.2.0.zip"` 直接安装。安装脚本会校验发行包的 SHA-256。
+从原版大厅选择「双人协防对抗」，也可直接进入[本机 2V2 房间](http://localhost:3000/duo/)。备战时切换干员和怪物棋盘，拖动怪物即可调整整组的出门时间。要显示原版模型和场景，请将同一发行版的素材包按目录合并到游戏目录，保留两侧的 `public/assets/` 和 `data/local-assets.json`。房主将终端显示的局域网地址加上 `/duo/`，连同房间码发给另外三人。若已有上游 v1.2.0 完整包，可运行 `python setup-duo.py "4v4-windows-v1.2.0.zip"` 直接安装。安装脚本会校验发行包的 SHA-256。
 
 [2V2 规则](game/docs/DUO.md) · [逐轮原版出怪表](game/docs/DUO-WAVES.md) · [侵略版 v1.2.0 发行包](https://github.com/lanxi-whale/weishu-invasion/releases/tag/v1.2.0)
 

@@ -35,6 +35,44 @@ test('both shops and formations are controlled by the same seat throughout a lon
   assert.equal(m.hp[0],m.gd.startLp(m.openingBands()[0]));
 });
 
+test('dragging an operator changes its native tile atomically and preserves its facing', () => {
+  const m = room();
+  const id = 'chess_char_1_01_a';
+  m.edit(0, { type: 'tile', id, row: 9, col: 4, dir: 'LEFT', round: 1 }, 10);
+  m.edit(0, { type: 'moveOperator', id, row: 9, col: 3, round: 1 }, 20);
+  const [unit] = m.view(0).units;
+  assert.deepEqual([unit.row, unit.col, unit.dir], [9, 3, 'LEFT']);
+  assert.throws(() => m.edit(0, { type: 'moveOperator', id, row: 16, col: 7, round: 1 }, 30));
+  assert.deepEqual(m.view(0).units, [unit]);
+});
+
+test('native monster shop, bench and board share one atomic group inventory', () => {
+  const m = room(), p = m.players[0], id = m.plan.starter;
+  const uid = Object.keys(m.tiers).indexOf(id) + 1;
+  const intent = (name, fields) => m.edit(0, { type: 'monster', intent: name, round: 1, ...fields }, 1);
+  const group = m.plan.groups[id].size;
+  const bench = { area: 'hand', idx: 0 };
+  intent('g.move', { id, uid, to: bench });
+  assert.equal(p.packs[id], undefined);
+  assert.equal(p.bench[0].count, group);
+  const piece = { id, uid: p.bench[0].uid };
+  assert.throws(() => intent('g.move', { ...piece, to: { area: 'board', row: 16, col: 7 } }));
+  assert.equal(p.bench[0].uid, piece.uid);
+  const far = m.plan.pen.tiles.findIndex(t => t.delay === 45), { r, c } = m.plan.pen.tiles[far];
+  intent('g.move', { ...piece, to: { area: 'board', row: r, col: c }, dir: 'UP' });
+  assert.equal(p.slots[far], id);
+  assert.equal(p.packs[id], group);
+  assert.equal(p.monsterDirs[id], 'UP');
+  assert.equal(p.bench[0], null);
+  const buy = { id: p.enemyShop.offers[0], slot: 0, revision: p.enemyShop.revision };
+  assert.throws(() => intent('g.buy', { ...buy, revision: buy.revision - 1 }));
+  intent('g.buy', buy);
+  assert.equal(p.bench[0].count, m.plan.groups[buy.id].size);
+  intent('g.sell', { id: buy.id, uid: p.bench[0].uid });
+  assert.equal(p.bench[0], null);
+  assert.equal(p.packs[id], group);
+});
+
 test('native pen squares set the gate and absolute start time for fixed groups', () => {
   const m = room(), [a,b] = Object.keys(m.tiers);
   const packs = {[a]:2*m.plan.groups[a].size,[b]:2*m.plan.groups[b].size};

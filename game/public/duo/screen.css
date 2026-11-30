@@ -1,235 +1,62 @@
-:root {
-  color-scheme: dark;
-  --bg: #101917;
-  --panel: #1a2926;
-  --text: #ecf3ec;
-  --line: #3c5750;
-  --mint: #9ee1bd;
-  --amber: #f1b36c;
-  font:
-    16px/1.45 'Segoe UI',
-    'Microsoft YaHei',
-    sans-serif;
-  color: var(--text);
-  background: var(--bg);
+.duo-screen {
+  position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column;
+  gap: 8px; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+  color: var(--text, #eee); font: 15px/1.4 var(--font-body, sans-serif);
 }
-* {
-  box-sizing: border-box;
+.duo-screen header, .duo-screen .bar, .duo-screen .controls, .duo-screen .row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
-body {
-  margin: 0;
-  background: linear-gradient(135deg, #243d34, transparent 55%);
-  min-height: 100vh;
+.duo-screen header { justify-content: space-between; border-bottom: 1px solid #ffffff36; }
+.duo-screen h1 { font-size: 23px; margin: 0; }
+.duo-screen h2 { font-size: 18px; margin: 4px 0; }
+.duo-screen a, .duo-screen .notice { color: #f6d68e; }
+.duo-screen button:not(.btn), .duo-screen select, .duo-screen input {
+  font: inherit; color: inherit; background: #242a2d; border: 1px solid #656d71;
+  border-radius: 2px; padding: 4px 9px; max-width: 100%; min-height: 30px;
 }
-main {
-  max-width: 1040px;
-  margin: auto;
-  padding: clamp(16px, 4vw, 52px);
+.duo-screen button { cursor: pointer; }
+.duo-screen button.primary, .duo-screen button[aria-pressed=true] { color: #171715; background: #eac574; }
+.duo-screen button:disabled { opacity: .48; cursor: default; }
+.duo-screen .score { margin-left: auto; }
+.duo-screen .duo-workspace { flex: 1; display: grid; grid-template-columns: minmax(0,1fr) clamp(230px,25vw,360px); min-height: 280px; gap: 10px; }
+.duo-arena { position: relative; flex: 1; overflow: hidden; min-height: 240px; background: #11171b; }
+.duo-field { position: absolute; inset: 0; touch-action: none; }
+.duo-field canvas { display: block; }
+.duo-arena .field-note, .duo-screen .notice:not(:empty) { position: absolute; bottom: 8px; left: 12px; padding: 5px 9px; background: #14191ee6; pointer-events: none; }
+.duo-tools { min-height: 0; overflow: auto; background: #171c20e6; padding: 10px; border-left: 2px solid #b6a173; }
+.duo-camps { margin-bottom: 10px; }
+.duo-preparation { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.duo-preparation h2 { font-size: 14px; font-weight: 600; display: flex; align-items: baseline; gap: 6px; margin: 4px 0 0; }
+.duo-preparation .controls { gap: 5px; }
+.duo-preparation .controls .btn { min-height: 26px; }
+.duo-roster, .duo-offers { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 4px; }
+.duo-roster:empty { height: 3px; background: #ffffff1c; }
+.duo-offers { max-height: clamp(125px, 28vh, 230px); overflow-y: auto; align-content: start; }
+.duo-screen button.duo-unit-card { position: relative; display: grid; grid-template-rows: 42px auto; gap: 2px; align-content: start; justify-items: center;
+  overflow: hidden; padding: 3px; line-height: 1.15; font-size: 12px; color: #e9e9e6; background: #262d31; border: 1px solid #485057; }
+.duo-screen button.duo-unit-card[aria-pressed=true] { border-color: #edcb85; background: #3a352a; }
+.duo-portrait { display: block; position: relative; width: 48px; height: 42px; text-align: center; }
+.duo-portrait > img { object-fit: cover; width: 100%; height: 100%; }
+.duo-portrait > :last-child:not(:only-child) { position: absolute; bottom: 0; left: -2px; }
+.duo-unit-label { overflow-wrap: anywhere; }
+.duo-actions { border-top: 1px solid #ffffff28; padding-top: 7px; }
+.duo-preparation details { font-size: 13px; }
+.duo-preparation .btn { font-size: 13px; }
+
+.duo-tools .controls > select { min-width: 0; }
+.duo-tools small { display: block; color: #c4cbd0; }
+.duo-screen footer { max-height: 70px; overflow: auto; }
+.duo-screen .room { margin: auto; padding: 24px; background: #1b2026e8; }
+.duo-screen .seat { margin-right: 12px; }
+@media (orientation: portrait) {
+  .duo-screen .duo-workspace { grid-template-columns: 1fr; grid-template-rows: minmax(270px, 48vh) auto; }
+  .duo-tools { overflow: visible; }
 }
-header,
-nav,
-.bar,
-.row,
-.controls {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  flex-wrap: wrap;
-}
-header {
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 1rem;
-}
-h1 {
-  font-size: clamp(24px, 4vw, 42px);
-  margin: 0;
-  letter-spacing: 0.02em;
-}
-h2 {
-  margin: 0.4em 0;
-  font-size: 20px;
-}
-button,
-select,
-input {
-  font: inherit;
-  color: inherit;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  padding: 0.55em 0.85em;
-  border-radius: 5px;
-}
-button,
-a {
-  cursor: pointer;
-}
-button:hover:not(:disabled),
-button:focus-visible {
-  border-color: var(--mint);
-}
-button:disabled {
-  opacity: 0.47;
-  cursor: default;
-}
-.primary {
-  color: #102219;
-  background: var(--mint);
-  font-weight: 700;
-}
-input {
-  width: 9em;
-  text-transform: uppercase;
-}
-a,
-small {
-  color: var(--mint);
-}
-.room {
-  max-width: 700px;
-  margin: 9vh auto;
-}
-.room p {
-  line-height: 1.8;
-}
-.bar {
-  justify-content: space-between;
-  padding: 1rem 0;
-}
-.score {
-  font: 700 24px/1.4 monospace;
-  color: var(--amber);
-}
-.panels {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 1rem;
-}
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 1rem;
-}
-.grid {
-  display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 2px;
-  margin: 0.8rem 0;
-  position: relative;
-}
-.tile {
-  height: clamp(30px, 4.5vw, 48px);
-  padding: 0;
-  font-size: 12px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: #294539;
-}
-.tile.empty {
-  background: #14211e;
-  border-color: transparent;
-}
-.tile.occupied {
-  background: #416347;
-}
-.pack {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-top: 1px solid var(--line);
-  padding: 0.42rem 0;
-  gap: 0.4rem;
-}
-.pack small {
-  display: block;
-}
-.pack button {
-  padding: 0.3em 0.7em;
-}
-.count {
-  font-family: monospace;
-  min-width: 2ch;
-  text-align: center;
-}
-.notice {
-  color: var(--amber);
-}
-.field {
-  position: relative;
-  height: clamp(150px, 22vw, 235px);
-  background:
-    repeating-linear-gradient(90deg, transparent 0 calc(11.111% - 1px), #385346 11.111%),
-    repeating-linear-gradient(0deg, #192e26 0 calc(25% - 1px), #385346 25%);
-  overflow: hidden;
-}
-.unit {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  font-size: 11px;
-  border-radius: 3px;
-  background: var(--mint);
-  color: #102119;
-  padding: 2px 4px;
-  white-space: nowrap;
-  transition:
-    left 0.35s linear,
-    top 0.35s linear;
-}
-.enemy {
-  background: var(--amber);
-}
-ol {
-  padding-left: 1.6rem;
-}
-footer {
-  margin-top: 1rem;
-}
-.seat {
-  padding: 0.4em 0.75em;
-  border-left: 3px solid var(--mint);
-  background: var(--panel);
-}
-@media (max-width: 740px) {
-  .panels {
-    grid-template-columns: 1fr;
-  }
-  .panel {
-    padding: 0.7rem;
-  }
-  main {
-    padding: 12px;
-  }
-  .room {
-    margin: 5vh 0;
-  }
-  .controls {
-    gap: 0.3rem;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .unit {
-    transition: none;
-  }
+@media (max-height: 520px) and (orientation: landscape) {
+  .duo-screen { gap: 3px; padding-block: 3px; }
+  .duo-screen h1 { font-size: 16px; }
+  .duo-screen .duo-workspace, .duo-arena { min-height: 170px; }
 }
 
-.controls select {
-  max-width: 100%;
-  min-width: 0;
-}
-.panel {
-  min-width: 0;
-}
-
-.panel details small {
-  display: block;
-}
-
-.formation { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 2px; margin: .7rem 0 .4rem; }
-.formation button, .formation .pen-wall { min-width: 0; min-height: 2.7rem; padding: .2rem; text-align: center; }
-.formation button { font-size: .76rem; overflow-wrap: anywhere; line-height: 1.2; }
-.formation button b, .formation button span { display: block; }
-.formation button:disabled { opacity: .72; }
-.formation .pen-wall { display: grid; place-items: center; background: #482c2d; color: #ffc1ab; }
-.formation .chosen { outline: 2px solid currentColor; }
-.bond-desc { white-space: pre-line; }
+.duo-screen .bar[hidden] { display: none; }
+.duo-monster-screen { flex: 1; width: 100%; min-height: 280px; border: 0; }
