@@ -80,6 +80,7 @@ export function bannedChessForBonds(gd, drawn, staticOff, rng = null) {
     const members = new Map();
     for (const id of gd.visibleChess) {
       const rec = gd.chess(id);
+      if (gd.raw?.duoGroupSpecies && !gd.raw.duoGroupSpecies.has(rec.assets?.spine)) continue;
       const bonds = Array.isArray(rec?.bonds) ? rec.bonds : [];
       const mains = bonds.filter((b) => b.startsWith('mon_main_'));
       const rel = mains.length ? mains : bonds;
@@ -93,6 +94,16 @@ export function bannedChessForBonds(gd, drawn, staticOff, rng = null) {
     // Reserve an opening-shop card before capping each covenant's pool.
     const opening = candidates.findIndex((id) => gd.shopCanRollChess(id, 1, 1));
     if (opening > 0) [candidates[0], candidates[opening]] = [candidates[opening], candidates[0]];
+    // Exact-tier shops need a representative at each level before a covenant fills its ten places.
+    if (gd.raw?.duoGroupSpecies) {
+      const reserved = new Set();
+      for (let tier = 1; tier <= gd.maxShopLevel; tier++) {
+        const id = candidates.find(id => gd.shopCanRollChess(id, tier, 1)) ??
+          candidates.find(id => gd.shopCanRollChess(id, tier, gd.lastRound));
+        if (id) reserved.add(id);
+      }
+      candidates.sort((a, b) => Number(reserved.has(b)) - Number(reserved.has(a)));
+    }
     const counts = new Map();
     const picked = new Set();
     for (const id of candidates) {

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { monsterUnitRules } from '../../../bridge/balance-invasion-bonds.js';
+import { packedSpecies } from '../../shared/duoGroups.js';
 import { buildDeployMap, FIELD } from '../match/board.js';
 import { drawDisabledBonds } from '../match/pool.js';
 import { enemyKeyOfChess, MONSTER_GATES, rankLineup, waveFromLineup } from '../match/monsterWave.js';
@@ -7,28 +8,38 @@ import { classOf, isFlyKey, operatorGateRoute } from '../../../game_ops/server/m
 
 const reference = JSON.parse(readFileSync(new URL('./reference.json', import.meta.url), 'utf8'));
 const rounds = reference.rounds;
+const power = (s, hp, atk) => hp * s.maxHp + 5 * atk * s.atk + 3 * s.def + 3 * s.res;
+
 // [ASSUMED] Reserve the estimated benefit of each bond at design time. All rooms use the same group.
-function groupFor(card, enemy, original, gd) {
-  const power = (s, hp, atk) => hp * s.maxHp + 5 * atk * s.atk + 3 * s.def + 3 * s.res;
-  const base = power(enemy.stats, 1, 1);
+export function estimatedUnitPower(card, gd) {
   const bondMargin = 1 + card.bonds.reduce((n, id) => n + (gd.bond(id)?.isCore ? 0.20 : 0.08), 0);
   // Special boosts every attribute, including attack speed. Price its stronger second tier explicitly.
   const special = card.bonds.includes('mon_minor_special') ? 1.6 : 1;
   const slugHp = card.bonds.includes('mon_main_slug') ? 1.30 : 1;
-  const peak = power(card.stats, 1.35 * slugHp, 1.10) * bondMargin * special;
-  const size = Math.max(1, Math.min(original, Math.floor(original * base / peak)));
+  return power(card.stats, 1.35 * slugHp, 1.10) * bondMargin * special;
+}
+
+function groupFor(card, enemy, original, gd, multiplier) {
+  const base = power(enemy.stats, 1, 1);
+  const peak = estimatedUnitPower(card, gd);
+  const size = multiplier * Math.max(1, Math.min(original, Math.floor(original * base / peak)));
   const groupPower = size * peak / (100 * (enemy.beFactor || 1));
   return { original, size, normalization: Math.min(1, rounds.at(-1).budget / groupPower) };
 }
 
-export function prepareInvasion(gd, rng, ops, excluded) {
-  const banned = new Set(excluded ?? drawDisabledBonds(gd, rng).banned);
+export function deployableSpecies(ops) {
   const enemies = Object.values(ops.raw.enemies);
   const derived = new Set([
     ...enemies.filter(e => e.tokenOnly).map(e => e.key),
     ...enemies.flatMap(e => e.summons || []),
     ...Object.values(ops.raw.bosses).flatMap(b => b.parts || []),
   ]);
+  return new Set(enemies.filter(e => !derived.has(e.key)).map(e => e.key));
+}
+
+export function prepareInvasion(gd, rng, ops, excluded) {
+  const banned = new Set(excluded ?? drawDisabledBonds(gd, rng).banned);
+  const deployable = gd.raw.duoGroupSpecies ?? deployableSpecies(ops);
   const cards = {}, groups = {}, overrides = { ...gd.invasionBondOverrides };
   for (const id of gd.bondIds) {
     const b = gd.bond(id);
@@ -39,11 +50,11 @@ export function prepareInvasion(gd, rng, ops, excluded) {
   overrides.mon_minor_special = { ...overrides.mon_minor_special, statMultiplier1: 1.35, statMultiplier2: 1.6 };
   for (const chessId of gd.visibleChess) {
     const id = enemyKeyOfChess(chessId, gd);
-    if (banned.has(chessId) || derived.has(id) || !ops.enemy(id)) continue;
+    if (banned.has(chessId) || !deployable.has(id)) continue;
     const card = gd.chess(chessId);
     cards[id] = card;
     const original = reference.groups[id] ?? reference.byTier[card.tier] ?? 1;
-    groups[id] = groupFor(card, ops.enemy(id), original, gd);
+    groups[id] = groupFor(card, ops.enemy(id), original, gd, packedSpecies[id]?.multiplier ?? 1);
   }
   const deployMap = buildDeployMap(gd.stage(gd.mode.stages[0]));
   const gates = MONSTER_GATES.map(([r, c]) => ({ r, c }));

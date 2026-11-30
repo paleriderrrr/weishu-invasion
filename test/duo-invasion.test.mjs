@@ -5,6 +5,7 @@ import { getVersionData, setData } from '../game/server/data.js';
 import { getVersionData as opsData, setData as setOps } from '../game_ops/server/data.js';
 import { createRng } from '../game/server/sim/rng.js';
 import { enemyKeyOfChess } from '../bridge/monster-identity.js';
+import { packedSpecies } from '../game/shared/duoGroups.js';
 import { buildUniteWave } from '../game_ops/server/match/waves.js';
 import { Match } from '../game_ops/server/match/Match.js';
 
@@ -230,11 +231,12 @@ test('monster promotion shows three distinct higher-tier candidates and one free
 });
 
 test('monster promotions inherit the operator reward policy and keep unclaimed offers in order', t => {
-  const m = room(t), card = affordable(m);
+  const m = room(t);
   m.ops.gd.economy = { ...m.ops.gd.economy, rewardOffer: { count: 2, tierOffset: 2, maxTier: 4, price: 0 } };
   m.enemy.order[0].funds = 30;
   act(m, 0, 'monster', 'g.levelUp');
   assert.equal(m.view(0).operator.priv.shop.level, 1);
+  const card = Object.values(m.enemy.plan.cards).find(c => m.enemy.gd.shopCanRollChess(c.chessId, 2, 1));
   for (let i = 0; i < 2; i++) {
     stock(m, 0, card);
     for (let slot = 0; slot < 3; slot++) buy(m, 0, slot);
@@ -366,7 +368,8 @@ test('the monster pool excludes derived enemies; AI buys its own opening on both
     ...Object.values(raw.bosses).flatMap(b => b.parts || [])]);
   for (const id of e.pool.entries.keys()) {
     const key = enemyKeyOfChess(id, e.gd), group = e.plan.groups[key];
-    assert.ok(!derived.has(key) && group.size >= 1 && group.size <= group.original);
+    const multiplier = packedSpecies[key]?.multiplier ?? 1;
+    assert.ok(!derived.has(key) && group.size >= multiplier && group.size <= group.original * multiplier);
   }
   assert.deepEqual(m.view(0).bots, [false,true,true,true]);
   until(m, () => m.ops.order.slice(1).every(p => p.ready));

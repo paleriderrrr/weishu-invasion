@@ -2,12 +2,14 @@ import { Match } from '../match/Match.js';
 import { SharedPool } from '../match/pool.js';
 import { boardOrder } from '../match/board.js';
 import { enemyKeyOfChess } from '../match/monsterWave.js';
-import { prepareInvasion, groupWave } from './invasion.js';
+import { prepareInvasion, groupWave, deployableSpecies } from './invasion.js';
+import { duoGroupChess } from '../../shared/duoGroups.js';
 
 // Keep the original invasion shop, finite pool, inventory, rewards and elite merge.
 export class EnemyMarket extends Match {
   constructor(options, operators) {
-    super(options);
+    super({ ...options, data: { ...options.data, chess: duoGroupChess(options.data.chess),
+      duoGroupSpecies: deployableSpecies(operators.gd) } });
     this.plan = prepareInvasion(this.gd, this.rngSetup, operators.gd, this.bannedChess);
     const allowed = new Set(Object.values(this.plan.cards).map(c => c.chessId));
     this.pool = new SharedPool(this.gd, { banned: this.gd.visibleChess.filter(id => !allowed.has(id)) });
@@ -38,6 +40,16 @@ export class EnemyMarket extends Match {
       if (round > 1) p.endPrep();
       p.startRound(round);
     }
+  }
+
+  // A frozen offer also belongs to its old shop level. Keep sold and newly opened slots empty.
+  onShopLevelUp(player) {
+    player.shop.slots = player.shop.slots.map(slot => {
+      if (slot?.kind !== 'chess' || slot.sold || this.gd.tierOf(slot.id) === player.shop.level) return slot;
+      const replacement = player._rollChessSlot();
+      if (replacement) replacement.frozen = slot.frozen;
+      return replacement;
+    });
   }
 
   group(piece) {
