@@ -62,20 +62,24 @@ function lineupOf(packs, slots, plan, seat) {
   });
 }
 
-export function formationStats(packs, plan, gd, seat, slots = Object.keys(packs)) {
+export function formationCost(packs, groups) {
   let used = 0, count = 0, space = 0;
-  const traits = {}, tiers = {};
   for (const [id, n] of Object.entries(packs)) {
-    const g = plan.groups[id];
+    const g = groups[id];
     used += n / g.size * g.cost;
     space += n / g.size * g.original;
     count += n;
   }
+  return { used, count, space };
+}
+
+export function formationStats(packs, plan, gd, seat, slots = Object.keys(packs)) {
+  const traits = {}, tiers = {};
   for (const p of sizeMonsterLineup(lineupOf(packs, slots, plan, seat), gd, plan.overrides)) {
     for (const id of p.invasionBonds.members) traits[id] = (traits[id] || 0) + 1;
     Object.assign(tiers, p.invasionBonds.tiers);
   }
-  return { used, count, space, traits, tiers };
+  return { ...formationCost(packs, plan.groups), traits, tiers };
 }
 
 export function invasionSpawns(packs, slots, plan, gd, ops, seat, round) {
@@ -85,7 +89,10 @@ export function invasionSpawns(packs, slots, plan, gd, ops, seat, round) {
   const wave = waveFromLineup({ routes: [] }, lineupOf(packs, slots, plan, seat), gd, round, factors, plan.overrides);
   const spawns = wave.spawns.sort((a, b) => a.lineup.uid - b.lineup.uid);
   const routes = [];
-  let next = 2;
+  const ref = plan.rounds[round];
+  // [ASSUMED] Spend 65% of the pacing weight on threat and 35% on occupied capacity.
+  const window = Math.min(ref.window, 0.7 * Math.max(90, ops.combatTimeLimit(round)));
+  let previousEnd = 0, previousSpacing = 0;
   for (const spawn of spawns) {
     const id = spawn.enemyKey, slot = spawn.lineup.uid;
     const base = monsterUnitRules.baseCountByTier[plan.cards[id].tier]?.[1] ?? monsterUnitRules.baseCountByStar[1];
@@ -95,9 +102,13 @@ export function invasionSpawns(packs, slots, plan, gd, ops, seat, round) {
     for (const stat of ['maxHp', 'atk', 'def', 'res']) spawn.stats[stat] *= k;
     spawn.stats.maxHp *= slugHp;
     spawn.count = packs[id];
-    spawn.time = Math.max(next, 2 + slot * 2);
-    spawn.interval = 0.75;
-    next = spawn.time + (spawn.count - 1) * spawn.interval + 2;
+    const group = plan.groups[id];
+    const share = 0.65 * group.cost / ref.budget + 0.35 * group.original / ref.capacity;
+    spawn.interval = Math.max(0.75, window * share / group.size);
+    const gap = previousSpacing ? Math.max(2, (previousSpacing + spawn.interval) / 2) : 2;
+    spawn.time = Math.max(2 + slot * 2, previousEnd + gap);
+    previousEnd = spawn.time + (spawn.count - 1) * spawn.interval;
+    previousSpacing = spawn.interval;
     spawn.routeIndex = operatorGateRoute(routes, slot % 2, isFlyKey(ops, id));
     spawn.mods.slot = classOf(ops, id);
     spawn.ownerPlayerId = 'console-1';

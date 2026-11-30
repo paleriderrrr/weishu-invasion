@@ -102,3 +102,68 @@ test('seeded rooms have affordable openings, filter derived cards and resolve re
   assert.equal(m.round,2);
   assert.ok(m.history[0].leaks.every(n=>n>0) && m.history[0].damage.every(n=>n>0));
 });
+
+test('the shop offers an affordable swap; the swap preserves position and stale edits preserve both groups', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const m = room(seed), p = m.players[0], out = m.plan.starter;
+    const count = p.packs[out], limits = m.plan.rounds[1];
+    const affordable = id => id !== out && m.tiers[id] === 1 &&
+      m.plan.groups[id].cost <= limits.budget && m.plan.groups[id].original <= limits.capacity;
+    if (!Object.keys(m.tiers).some(affordable)) continue;
+    checked++;
+    const id = p.enemyShop.offers.find(affordable);
+    assert.ok(id);
+    const action = { type:'replace', id, out, count, round:1 };
+    assert.throws(() => m.edit(0,{...action,count:count+1},0));
+    assert.deepEqual(p.packs,{[out]:count});
+    m.edit(0,{type:'position',id:out,slot:6,round:1},0);
+    m.edit(0,action,0);
+    assert.deepEqual(p.packs,{[id]:m.plan.groups[id].size});
+    assert.equal(p.slots[6],id);
+    assert.throws(() => m.edit(0,action,0));
+  }
+  assert.ok(checked > 0);
+});
+
+test('a timeout while enemies are still walking does not trigger assist or charge life', () => {
+  const m = room();
+  m.startFirst();
+  for (const field of m.fields) {
+    while (!field.enemies.length && !field.finished) field.step();
+    field.forceEnd('timeout');
+    assert.ok(field.result().perPlayer['console-1'].leaked.some(l => l.goalReached === false));
+  }
+  m.tick(1);
+  assert.deepEqual(m.history[0].leaks,[0,0,0,0]);
+  assert.deepEqual(m.history[0].damage,[0,0,0,0]);
+});
+
+test('an assist timeout does not bill monsters still walking or waiting to enter', () => {
+  const m = room();
+  m.startFirst();
+  m.tick(0,30000);
+  assert.equal(m.phase,'assist');
+  for (const field of m.fields) field.forceEnd('timeout');
+  m.tick(1);
+  assert.ok(m.history[0].leaks.every(n => n > 0));
+  assert.deepEqual(m.history[0].damage,[0,0,0,0]);
+});
+
+test('heavy groups occupy more of the reference wave window, including when placed last', () => {
+  const m = room(), ids = Object.keys(m.plan.cards);
+  const [a,b] = ids;
+  const plan = { ...m.plan, groups: { ...m.plan.groups } };
+  const packs = { [a]:1, [b]:1 };
+  plan.groups[a] = {size:1,original:1,cost:25,normalization:1};
+  plan.groups[b] = {...plan.groups[a]};
+  const wave = slots => invasionSpawns(packs,slots,plan,m.inv,m.gd,0,7).spawns;
+  const cheap = wave([a,b]);
+  plan.groups[b] = {...plan.groups[b],cost:1500};
+  for (const slots of [[a,b],[b,a]]) {
+    const result = wave(slots);
+    assert.ok(result[1].time > cheap[1].time + 5);
+    assert.deepEqual(result.map(s => s.count),[1,1]);
+    assert.deepEqual(result.map(s => s.enemyKey),slots);
+  }
+});

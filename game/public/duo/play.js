@@ -2,7 +2,7 @@ import { render } from '../vendor/preact.module.js';
 import { html } from '../js/ui/components.js';
 import { initLang } from '../js/ui/lang.js';
 import { t } from '../../shared/i18n.js';
-import { MAX_ENEMY_TYPES, partnerOf, teamOf } from '../../shared/duo.js';
+import { MAX_ENEMY_TYPES, fitsGroup, partnerOf, teamOf } from '../../shared/duo.js';
 
 await initLang();
 document.title = t('双人协防对抗');
@@ -85,6 +85,7 @@ async function request(type, extra, round) {
       return;
     }
     state = result;
+    if (moving && !state.packs[moving]) moving = null;
     code = result.code;
     if (result.catalog) {
       catalog = result.catalog;
@@ -190,6 +191,7 @@ function offense() {
   if (!matches.some((e) => e.id === picker)) picker = matches[0]?.id || '';
   const visible = [...picked];
   if (picker && !state.packs[picker]) visible.push(matches.find((e) => e.id === picker));
+  const outgoing = picked.find(e => e.id === moving);
   const visibleTags = new Set(visible.flatMap((e) => e.bonds));
   return html`<section class="panel">
     <h2>${t('编队战力')} · ${used}/${state.budget}</h2>
@@ -266,6 +268,10 @@ function offense() {
           >
         </div>
         <div class="row">
+          ${!count && outgoing && html`<button
+            disabled=${state.ready[state.seat] || !fitsGroup(state.formation, state, e.group, outgoing.group, state.packs[moving])}
+            onClick=${() => send('replace', {id:e.id, out:moving, count:state.packs[moving]})}
+          >${t('换入')} · ${outgoing.name} → ${e.name}</button>`}
           <button
             aria-label=${'− ' + e.name}
             disabled=${!count || state.ready[state.seat]}

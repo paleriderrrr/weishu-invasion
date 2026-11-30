@@ -1,7 +1,7 @@
 import { getVersionData as invasionData } from '../data.js';
 import { GameData as InvasionData } from '../match/gamedata.js';
 import { randomBytes } from 'node:crypto';
-import { prepareInvasion, formationStats, invasionSpawns } from './invasion.js';
+import { prepareInvasion, formationCost, formationStats, invasionSpawns } from './invasion.js';
 import { createRng } from '../sim/rng.js';
 import { getVersionData } from '../../../game_ops/server/data.js';
 import { LOBBY_DEFAULT_VERSION } from '../../shared/versions.js';
@@ -11,7 +11,7 @@ import { buildConsoleScenario } from '../../../game_ops/server/studio/console.js
 import { createBattleFromSpec } from '../../../game_ops/server/sim/spec.js';
 import { DataSource } from '../../../game_ops/server/sim/simdata.js';
 import { newScenario } from '../../shared/studio/scenario.js';
-import { PREP_MS, MAX_ENEMY_TYPES, partnerOf, rivalOf } from '../../shared/duo.js';
+import { PREP_MS, MAX_ENEMY_TYPES, fitsGroup, partnerOf, rivalOf } from '../../shared/duo.js';
 
 export class DuelError extends Error {}
 const requireRule = (valid, reason) => {
@@ -95,14 +95,25 @@ export class DuoMatch {
     this.fields = [];
   }
 
-  // [ASSUMED] Reserve one slot for the current tier, and sample the rest from all unlocked tiers.
+  // Retain a current-tier offer and, when possible, one playable new species.
   rollEnemies(p) {
     const shop = p.enemyShop;
     const pool = Object.keys(this.tiers).filter((id) => this.tiers[id] <= shop.level);
     const newest = pool.filter((id) => this.tiers[id] === shop.level);
-    const head = p.shopRng.pick(newest);
-    const shuffled = p.shopRng.shuffle(pool.filter((id) => id !== head));
-    shop.offers = (head ? [head, ...shuffled] : shuffled).slice(0, this.inv.shopSlots(shop.level).chess);
+    const occupied = Object.entries(p.packs);
+    const limits = this.plan.rounds[this.round];
+    const groups = this.plan.groups;
+    const formation = formationCost(p.packs, groups);
+    const playable = pool.filter(id => !p.packs[id] && (
+      (occupied.length < MAX_ENEMY_TYPES && fitsGroup(formation, limits, groups[id])) ||
+      occupied.some(([out, count]) => fitsGroup(formation, limits, groups[id], groups[out], count))
+    ));
+    const newestPlayable = playable.filter(id => this.tiers[id] === shop.level);
+    const head = p.shopRng.pick(newestPlayable.length ? newestPlayable : newest);
+    const offers = head ? [head] : [];
+    if (!playable.includes(head) && playable.length) offers.push(p.shopRng.pick(playable));
+    const shuffled = p.shopRng.shuffle(pool.filter(id => !offers.includes(id)));
+    shop.offers = [...offers, ...shuffled].slice(0, this.inv.shopSlots(shop.level).chess);
     shop.revision++;
   }
 
@@ -141,6 +152,16 @@ export class DuoMatch {
       const to = action.slot;
       requireRule(typeof action.id === 'string' && from >= 0 && Number.isInteger(to) && to >= 0 && to < MAX_ENEMY_TYPES, 'PACK');
       [p.slots[from], p.slots[to]] = [p.slots[to], p.slots[from]];
+    } else if (action.type === 'replace') {
+      const { id, out, count } = action;
+      requireRule(typeof out === 'string' && Object.hasOwn(p.packs, out) && p.packs[out] === count, 'SHOP_STALE');
+      requireRule(!Object.hasOwn(p.packs, id) && p.enemyShop.offers.includes(id), 'SHOP_STALE');
+      const incoming = this.plan.groups[id];
+      const formation = formationCost(p.packs, this.plan.groups);
+      requireRule(fitsGroup(formation, this.plan.rounds[this.round], incoming, this.plan.groups[out], count), 'BUDGET');
+      p.slots[p.slots.indexOf(out)] = id;
+      delete p.packs[out];
+      p.packs[id] = incoming.size;
     } else if (action.type === 'pack') {
       const { id, count } = action;
       requireRule(
@@ -156,7 +177,7 @@ export class DuoMatch {
       requireRule(Object.keys(packs).length <= MAX_ENEMY_TYPES, 'PACK_LIMIT');
       const ref = this.plan.rounds[this.round];
       requireRule(count % this.plan.groups[id].size === 0, 'PACK');
-      const formation = formationStats(packs, this.plan, this.inv, seat);
+      const formation = formationCost(packs, this.plan.groups);
       requireRule(formation.used <= ref.budget && formation.space <= ref.capacity, 'BUDGET');
       if (count && !p.packs[id]) p.slots[p.slots.indexOf(null)] = id;
       if (!count && p.packs[id]) p.slots[p.slots.indexOf(id)] = null;
@@ -198,6 +219,7 @@ export class DuoMatch {
       routes,
       flags: {
         ...this.base.spec.flags,
+        duelGateLeaks: true,
         ...(assist ? { invasionBondUses: this.first[partnerOf(seat)]?.invasionBondUses || {} } : {}),
       },
       players: [
@@ -244,13 +266,17 @@ export class DuoMatch {
     }
     if (this.fields.some((b) => b && !b.finished)) return;
     if (this.phase === 'duel') {
-      this.first = this.fields.map((b) => b?.result().perPlayer['console-1']);
+      this.first = this.fields.map(b => {
+        if (!b) return null;
+        const result = b.result().perPlayer['console-1'];
+        return { ...result, leaked: result.leaked.filter(l => l.counted !== false && l.goalReached === true) };
+      });
       for (const [seat, result] of this.first.entries()) {
         this.players[seat].operatorShop.funds += result?.coins || 0;
       }
       this.fields = this.players.map((_, seat) => {
         if (!this.hp[seat] || !this.first[partnerOf(seat)]) return null;
-        const leaks = this.first[partnerOf(seat)].leaked.filter((l) => l.counted !== false);
+        const leaks = this.first[partnerOf(seat)].leaked;
         if (!leaks.length) return null;
         const wave = buildUniteWave(this.gd, leaks, 1, this.gd.combatTimeLimit(this.round));
         return this.makeField(seat, wave.spawns, wave.routes, true);
@@ -258,15 +284,14 @@ export class DuoMatch {
       this.phase = 'assist';
       if (this.fields.some(Boolean)) return;
     }
-    const leaks = this.first.map((f) => f?.leaked.filter((l) => l.counted !== false).length || 0);
+    const leaks = this.first.map((f) => f?.leaked.length || 0);
     const damage = leaks.map((n, seat) => (this.hp[partnerOf(seat)] ? 0 : n));
     for (const [seat, battle] of this.fields.entries()) {
       if (!battle) continue;
       const result = battle.result();
       this.players[seat].operatorShop.funds += result.perPlayer['console-1'].coins || 0;
       damage[partnerOf(seat)] =
-        result.perPlayer['console-1'].leaked.filter((l) => l.counted !== false && !l.uniteRuntime).length +
-        (result.unspawned?.length || 0);
+        result.perPlayer['console-1'].leaked.filter(l => l.counted !== false && !l.uniteRuntime && l.goalReached === true).length;
     }
     for (let i = 0; i < damage.length; i++) damage[i] = Math.min(damage[i], this.gd.lpCapPerRound);
     this.history.push({

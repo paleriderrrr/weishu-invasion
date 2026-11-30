@@ -22,8 +22,14 @@ for (let seed = 1; seed <= 8; seed++) {
     const cfg = gd.roundCfg(r);
     const waves = cfg.template ? [buildNormalWave(gd, rng, setup, r)] : Object.keys(cfg.bossTemplates)
       .map(bossId => buildBossWave(gd, createRng(seed), setup, r, { bossId, solo: true }));
-    const ref = rounds[r] ??= { count: 0, budget: 0 };
+    const ref = rounds[r] ??= { count: 0, budget: 0, window: 0 };
     for (const wave of waves) {
+      const entries = wave.spawns.filter(s => s.count > 0);
+      if (entries.length) {
+        const first = Math.min(...entries.map(s => s.time));
+        const last = Math.max(...entries.map(s => s.time + (s.count - 1) * s.interval));
+        ref.window += (last - first) / (8 * waves.length);
+      }
       const sample = new Map();
       for (const { enemyKey, count } of wave.spawns) {
         const e = gd.enemy(enemyKey);
@@ -43,6 +49,7 @@ for (let seed = 1; seed <= 8; seed++) {
 }
 let budget = 0, capacity = 0;
 for (const r of rounds.slice(1)) {
+  r.window = Math.round(r.window * 10) / 10;
   r.count = Math.round(r.count);
   r.budget = budget = Math.max(budget, Math.floor(r.budget));
   r.capacity = capacity = Math.max(capacity, r.count);
@@ -55,6 +62,6 @@ for (const [id,tier] of tiers) {
   groups[id] = tier === 6 ? 1 : Math.max(1, Math.min(cap, counts[id] ? median(counts[id]) : byTier[tier] ?? 1));
 }
 writeFileSync(new URL('./reference.json', import.meta.url), JSON.stringify({version, rounds, groups, byTier}, null, 2) + '\n');
-report.push('', '| 回合 | 平均只数 | 编队容量 | 战力预算 |','|---:|---:|---:|---:|',
-  ...rounds.slice(1).map((r,i) => '| ' + [i+1, r.count,r.capacity,r.budget].join(' | ') + ' |'));
+report.push('', '| 回合 | 平均只数 | 编队容量 | 战力预算 | 平均出怪跨度（模拟秒） |','|---:|---:|---:|---:|---:|',
+  ...rounds.slice(1).map((r,i) => '| ' + [i+1, r.count,r.capacity,r.budget,r.window].join(' | ') + ' |'));
 writeFileSync(new URL('../../docs/DUO-WAVES.md', import.meta.url), report.join('\n') + '\n');

@@ -5,71 +5,85 @@
     {
       "count": 4,
       "budget": 162,
+      "window": 11.5,
       "capacity": 4
     },
     {
       "count": 7,
       "budget": 393,
+      "window": 26.4,
       "capacity": 7
     },
     {
       "count": 7,
       "budget": 601,
+      "window": 40,
       "capacity": 7
     },
     {
       "count": 10,
       "budget": 787,
+      "window": 30.4,
       "capacity": 10
     },
     {
       "count": 20,
       "budget": 1232,
+      "window": 34.1,
       "capacity": 20
     },
     {
       "count": 22,
       "budget": 1616,
+      "window": 40.4,
       "capacity": 22
     },
     {
       "count": 26,
       "budget": 2307,
+      "window": 57.4,
       "capacity": 26
     },
     {
       "count": 22,
       "budget": 2532,
+      "window": 62.7,
       "capacity": 26
     },
     {
       "count": 21,
       "budget": 2898,
+      "window": 71.5,
       "capacity": 26
     },
     {
       "count": 22,
       "budget": 2934,
+      "window": 54.8,
       "capacity": 26
     },
     {
       "count": 20,
       "budget": 4031,
+      "window": 61.3,
       "capacity": 26
     },
     {
       "count": 36,
       "budget": 5647,
+      "window": 58.6,
       "capacity": 36
     },
     {
       "count": 37,
       "budget": 6616,
+      "window": 70.8,
       "capacity": 37
     },
     {
       "count": 18,
       "budget": 6832,
+      "window": 85.8,
       "capacity": 37
     }
   ],
