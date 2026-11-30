@@ -1,6 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { startServer } from '../game/server/index.js';
+import { MATCH_SEATS, DEFAULT_FORMAT } from '../game/shared/duo.js';
 import { startBrowser } from './browser.js';
 import { guestRelay, hostRelay } from './relay.js';
 
@@ -10,6 +12,19 @@ const version = '1';
 const appId = 480;
 const friendsOnly = 1;
 const requestError = status => ({ status, data: { error: status === 404 ? 'ROOM' : 'REQUEST' } });
+const joinFlag = '+weishu_duo_lobby';
+
+function lobbyNumber(value) {
+  if (typeof value !== 'bigint' && (typeof value !== 'string' || !/^\d{16,20}$/.test(value))) return null;
+  const id = BigInt(value);
+  return id > 0n && id < 2n ** 64n ? id : null;
+}
+
+function presenceLobby(connect) {
+  if (typeof connect !== 'string') return null;
+  const [flag, id, extra] = connect.trim().split(/\s+/);
+  return flag === joinFlag && extra === undefined ? lobbyNumber(id) : null;
+}
 
 function gameClient(url) {
   return async (key, action) => {
@@ -29,6 +44,14 @@ function hostGame(client, lobby, origin) {
   const key = peer => createHmac('sha256', secret).update(String(peer)).digest('hex').slice(0, 48);
   const call = gameClient(origin);
   let room = null;
+  let advertised = false;
+  function advertise(joinable) {
+    if (joinable === advertised) return;
+    advertised = joinable;
+    lobby.setJoinable(joinable);
+    client.localplayer.setRichPresence('connect', joinable ? joinFlag + ' ' + lobby.id : '');
+  }
+  lobby.setJoinable(false);
   const joined = new Set();
   const isMember = peer => typeof peer === 'bigint' && peer !== id &&
     lobby.getMembers().some(member => member.steamId64 === peer);
@@ -38,6 +61,7 @@ function hostGame(client, lobby, origin) {
     const result = await call(key(peer), action);
     if (result.status === 200 && action.type === 'join') joined.add(peer);
     if (result.status === 200 && result.data.left) joined.delete(peer);
+    if (result.status === 200 && result.data.phase && result.data.phase !== 'waiting') advertise(false);
     return result;
   });
   const sweep = setInterval(() => {
@@ -48,6 +72,7 @@ function hostGame(client, lobby, origin) {
     }
   }, 1000);
   return {
+    get room() { return room; },
     async action(action) {
       if (action.type === 'join' && action.code !== room) return requestError(404);
       if (room && action.type === 'create') return call(key(id), { type: 'join', code: room, profile: action.profile });
@@ -58,20 +83,24 @@ function hostGame(client, lobby, origin) {
           return requestError(503);
         }
         room = result.data.code;
-        console.log('Steam 大厅 ID（发给 Steam 好友）', String(lobby.id));
+        advertise(result.data.phase === 'waiting');
+        console.log('房间已创建。好友可在 Steam 好友列表右键点击你，选择「加入游戏」。');
       } else if (result.data.left && action.code === room) {
+        advertise(false);
         lobby.deleteData(roomField);
         room = null;
         joined.clear();
+      } else if (result.status === 200 && result.data.phase && result.data.phase !== 'waiting') {
+        advertise(false);
       }
       return result;
     },
-    close() { stopRelay(); clearInterval(sweep); },
+    close() { advertise(false); stopRelay(); clearInterval(sweep); },
   };
 }
 
 async function gameCode(lobby) {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 20; i++) {
     const mark = lobby.getData(protocol);
     if (mark && mark !== version) throw Error('这个 Steam 大厅使用不同的游戏协议。');
     const code = lobby.getData(roomField);
@@ -81,44 +110,38 @@ async function gameCode(lobby) {
   throw Error('没有读取到游戏房间。请确认房主已经在游戏页面创建房间，再重新加入。');
 }
 
-async function main(args) {
-  const [mode, lobbyId] = args;
-  if ((mode !== 'host' || args.length !== 1) && (mode !== 'join' || args.length !== 2 || !/^\d{16,20}$/.test(lobbyId))) {
-    throw Error('用法：npm run steam -- host 或 npm run steam -- join <Steam大厅ID>');
+export async function runSteam(args, onReady) {
+  const [mode = 'host', lobbyId] = args;
+  const initialInvite = ['join', '+connect_lobby', joinFlag].includes(mode) ? lobbyNumber(lobbyId) : null;
+  if (!(mode === 'host' && args.length <= 1) && !(initialInvite && args.length === 2)) {
+    throw Error('请用 npm run steam 启动，再从 Steam 好友列表选择「加入游戏」。');
   }
   const steam = await import('@hagicode/steamworks.js').then(module => module.default).catch(cause => {
     throw new Error('Steam 联机组件无法加载。请先运行 npm ci --prefix steam。', { cause });
   });
-  let origin, browser, game, lobby;
+  let origin, browser, session, initialized = false;
   let stopped = false;
   async function stop() {
     if (stopped) return;
     stopped = true;
     browser?.close();
-    game?.close();
-    lobby?.leave();
-    steam.shutdown();
+    session?.close();
+    if (initialized) steam.shutdown();
     await origin?.close();
   }
   try {
-    if (mode === 'join' && BigInt(lobbyId) >= 2n ** 64n) throw Error('Steam 大厅 ID 无效。');
     let client;
     try { client = steam.init(appId); }
     catch (cause) { throw new Error('无法连接 Steam。请打开桌面客户端并登录后重试。', { cause }); }
+    initialized = true;
     client.networkingUtils.initRelayNetworkAccess();
-    if (mode === 'host') lobby = await client.matchmaking.createLobby(friendsOnly, 4);
-    else lobby = await client.matchmaking.joinLobby(BigInt(lobbyId));
-    const code = mode === 'join' ? await gameCode(lobby) : null;
     origin = await startServer({ host: '127.0.0.1', port: 0, quiet: true, studio: false, assetIndex: false });
-    if (mode === 'host') game = hostGame(client, lobby, origin.url);
-    else {
-      const host = lobby.getOwner().steamId64;
-      game = guestRelay(client, host);
-    }
-    browser = await startBrowser(origin.url, action => game.action(action));
-    const path = new URL('/duo/', browser.url);
-    if (code) path.searchParams.set('room', code);
-    console.log(mode === 'host' ? '请打开本机页面并创建房间' : '请打开本机页面加入对局', path.href);
+    session = createSteamSession(client, steam.SteamCallback, origin.url);
+    browser = await startBrowser(origin.url, session.action, session.status);
+    if (initialInvite) await session.join(initialInvite);
+    const path = new URL('/duo/?steam=1', browser.url);
+    console.log('本机游戏页面', path.href);
+    onReady?.(path);
     process.once('SIGINT', () => void stop());
     process.once('SIGTERM', () => void stop());
   } catch (error) {
@@ -127,8 +150,85 @@ async function main(args) {
   }
 }
 
-main(process.argv.slice(2)).catch(error => {
+export function createSteamSession(client, events, origin) {
+  const self = client.localplayer.getSteamId().steamId64;
+  let lobby, game, role, remoteCode, connecting;
+  let closed = false;
+  const reset = () => {
+    game?.close();
+    lobby?.leave();
+    lobby = game = role = remoteCode = undefined;
+  };
+  const join = async id => {
+    if (id === lobby?.id || connecting || closed) return;
+    if (game) throw Error('请先离开当前 Steam 对抗房间。');
+    connecting = client.matchmaking.joinLobby(id);
+    let next;
+    try {
+      next = await connecting;
+      const code = await gameCode(next);
+      if (closed) { next.leave(); return; }
+      const host = next.getOwner().steamId64;
+      if (host === self) throw Error('该 Steam 大厅由当前账号创建。');
+      const relay = guestRelay(client, host);
+      lobby = next;
+      game = relay;
+      role = 'guest';
+      remoteCode = code;
+      console.log('已接受 Steam 加入请求。浏览器将自动进入对局。');
+    } catch (error) {
+      next?.leave();
+      if (!closed) throw error;
+    } finally { connecting = undefined; }
+  };
+  const accept = id => {
+    if (id) void join(id).catch(error => console.error('Steam 加入失败。', error.message));
+  };
+  const handles = [
+    client.callback.register(events.GameLobbyJoinRequested, payload => accept(lobbyNumber(payload?.lobby_steam_id))),
+    client.callback.register(events.GameRichPresenceJoinRequested, payload => accept(presenceLobby(payload?.connect))),
+  ];
+  return {
+    join,
+    status: () => ({ role: role ?? 'idle', room: remoteCode ?? null }),
+    async action(action) {
+      if (closed || connecting) return requestError(503);
+      if (!game && action.type === 'create') {
+        const format = action.format ?? DEFAULT_FORMAT;
+        if (!Object.hasOwn(MATCH_SEATS, format)) return requestError(400);
+        connecting = client.matchmaking.createLobby(friendsOnly, MATCH_SEATS[format]);
+        try {
+          const next = await connecting;
+          if (closed) { next.leave(); return requestError(503); }
+          lobby = next;
+          game = hostGame(client, lobby, origin);
+          role = 'host';
+        } catch (error) {
+          reset();
+          throw error;
+        } finally { connecting = undefined; }
+      }
+      if (!game) return requestError(404);
+      const result = await game.action(action);
+      if (result.data.left || (role === 'host' && action.type === 'create' && !game.room) ||
+        (role === 'guest' && [403, 404].includes(result.status) &&
+        ['SEAT', 'ROOM'].includes(result.data.error))) reset();
+      return result;
+    },
+    close() {
+      closed = true;
+      for (const handle of handles) handle.disconnect();
+      reset();
+    },
+  };
+}
+
+export function reportSteamError(error) {
   console.error(error.message);
   if (error.cause) console.error(error.cause.message);
   process.exitCode = 1;
-});
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  runSteam(process.argv.slice(2)).catch(reportSteamError);
+}

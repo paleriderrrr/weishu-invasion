@@ -1,16 +1,9 @@
 # Steam 好友联机测试
 
-使用 Valve 的 Spacewar 测试 App ID `480`。各玩家需要同一份项目版本、Node.js 22 或更新版本，以及已登录的 Steam 桌面客户端。Spacewar 测试直接初始化 App ID，无需 CD Key。[Steamworks Spacewar 示例](https://partner.steamgames.com/doc/sdk/api/example)
+使用 Valve 的 Spacewar 试用 App ID `480`，无需兑换 CD Key。各玩家运行同一版本并登录 Steam 桌面客户端。[Steamworks Spacewar 示例](https://partner.steamgames.com/doc/sdk/api/example)
 
-在仓库根目录安装项目运行文件和 Steam 联机组件。已经执行过项目安装的电脑只需运行第二条命令。
+Windows 启动包解压后双击 `Start-Steam.cmd`。使用源码时，在仓库根目录运行 `python setup-duo.py`、`npm ci --prefix steam`，再运行 `npm run steam`。已经安装游戏运行文件的电脑可跳过 Python 命令。
 
-```powershell
-python setup-duo.py
-npm ci --prefix steam
-```
+房主在浏览器创建房间。好友也启动游戏，然后在 **Steam 好友列表**右键点击房主，选择「加入游戏」，或接受房主发来的 Steam 邀请。浏览器会自动进入房间。
 
-房主运行 `npm run steam -- host`，打开终端显示的本机页面并创建对抗房间。终端随后显示 Steam 大厅 ID，发给要加入的 Steam 好友。
-
-好友运行 `npm run steam -- join <Steam大厅ID>`，打开终端显示的本机链接。页面会用大厅里的六位房间码自动加入。Steam 大厅 ID 用于启动联机，六位房间码是游戏内的房间标识。
-
-每位玩家的浏览器从自己的电脑读取游戏文件。对局请求经 Steam Networking Messages 发给房主，由房主的游戏服务结算。这个模式只监听本机地址，可直接退出 Cloudflare 隧道。房主退出联机进程后对局结束。退出时可在终端按 Ctrl+C。
+请保持启动窗口、浏览器和 Steam 运行。对局由房主结算。请等好友入座后再用 AI 补齐空位。

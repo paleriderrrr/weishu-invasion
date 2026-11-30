@@ -6,6 +6,7 @@ import { DEFAULT_FORMAT, seatLabel } from '../../shared/duo.js';
 
 let refresh;
 let side = 'operator';
+const steamMode = new URLSearchParams(location.search).get('steam') === '1';
 const paint = () => refresh?.(v => v + 1);
 let key, code, typed = '';
 function restore() {
@@ -110,14 +111,14 @@ function enter(format, setFormat) {
     </div>
     <div class="controls">
       <button class="primary" disabled=${pending} onClick=${() => send('create', { format })}>${t('创建房间')}</button>
-      <input
+      ${!steamMode && html`<input
         aria-label=${t('房间码')}
         maxlength="6"
         placeholder=${t('房间码')}
         value=${typed}
         onInput=${(e) => (typed = e.target.value.trim().toUpperCase())}
       />
-      <button onClick=${() => send('join', { code: typed.toUpperCase() })}>${t('加入房间')}</button>
+      <button onClick=${() => send('join', { code: typed.toUpperCase() })}>${t('加入房间')}</button>`}
     </div>
   </section>`;
 }
@@ -138,7 +139,7 @@ function room(prep) {
   return html`${state.phase === 'waiting'
       ? html`<section class="panel">
           <h2>${formatName(state.format)} · ${state.ready.length}/${state.seatCount}</h2>
-          <p><b>${t('房间码')} ${code}</b> · ${seatName(state.seat)}</p>
+          <p><b>${steamMode ? 'Steam' : t('房间码') + ' ' + code}</b> · ${seatName(state.seat)}</p>
           <p>${state.ready.map((_, i) => html`<span class="seat">${seatName(i)}</span>`)}</p>
           ${state.seat === 0 && html`<button class="primary" disabled=${pending} onClick=${() => send('fillBots')}>${t('用 AI 补满空位')}</button>`}
           <button onClick=${() => send('leave')}>${t('离开房间')}</button>
@@ -158,7 +159,21 @@ export function DuoScreen() {
     const timer = setInterval(() => {
       if (state && state.phase !== 'over') send('view');
     }, 400);
-    return () => { clearInterval(timer); refresh = null; };
+    let checking = false;
+    async function checkSteamJoin() {
+      if (state || pending || queued || checking) return;
+      checking = true;
+      try {
+        const reply = await fetch('/steam/session', { signal: AbortSignal.timeout(2000) });
+        if (!reply.ok) return;
+        const steam = await reply.json();
+        if (steam.role === 'guest' && steam.room && !state && !queued) await send('join', { code: steam.room });
+      } catch { /* The companion may be starting or shutting down. */ }
+      finally { checking = false; }
+    }
+    const steamTimer = steamMode ? setInterval(checkSteamJoin, 1000) : null;
+    if (steamMode) void checkSteamJoin();
+    return () => { clearInterval(timer); clearInterval(steamTimer); refresh = null; };
   }, []);
   const prep = state?.phase === 'prep' && state.hp[state.seat] > 0;
   const closeSettings = () => setSettingsOpen(false);
@@ -185,11 +200,14 @@ export function DuoScreen() {
     <${Modal} open=${settingsOpen} onClose=${closeSettings} title=${t('设置')} class="duo-settings-dialog"
       actions=${html`<${Button} size="sm" variant="secondary" onClick=${closeSettings}>${t('关闭')}<//>`}>
       ${state ? html`<div class="duo-room-info">
-        <div><b>${t('房间码')} ${code}</b> · ${formatName(state.format)} · ${seatName(state.seat)}</div>
+        <div><b>${steamMode ? 'Steam' : t('房间码') + ' ' + code}</b> · ${formatName(state.format)} · ${seatName(state.seat)}</div>
         ${state.phase !== 'waiting' ? html`<div>${phaseName()} · ${t('回合')} ${state.round}/${state.maxRounds}</div>
           <div class="duo-room-score">${state.hp.map((n, i) => html`<span key=${i}>${seatName(i)} ${n}</span>`)}</div>` : null}
       </div>` : null}
-      <${Button} size="sm" variant="danger" icon="exit" block=${true} onClick=${() => location.assign('/')}>${t('返回大厅')}<//>
+      <${Button} size="sm" variant="danger" icon="exit" block=${true} onClick=${async () => {
+        if (steamMode && state && !await send('leave')) return;
+        location.assign(steamMode ? '/duo/?steam=1' : '/');
+      }}>${t('返回大厅')}<//>
     <//>
   </main>`;
 }

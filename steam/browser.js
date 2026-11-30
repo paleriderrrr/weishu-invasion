@@ -7,11 +7,14 @@ function reply(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-export async function startBrowser(origin, gameAction) {
+export async function startBrowser(origin, gameAction, readSession) {
   let url;
   const server = createServer(async (req, res) => {
     if (req.headers.host !== url.host || (req.headers.origin && req.headers.origin !== url.origin)) {
       return reply(res, 403, { error: 'REQUEST' });
+    }
+    if (req.method === 'GET' && req.url === '/steam/session' && readSession) {
+      return reply(res, 200, readSession());
     }
     if (req.method === 'POST' && req.url === '/duo/api') {
       if (req.headers['content-type'] !== 'application/json') return reply(res, 400, { error: 'REQUEST' });
