@@ -2654,7 +2654,7 @@
   "等待玩家": "Waiting for players",
   "编队容量": "Group capacity",
   "编队战力": "Formation power",
-  "编队战力或容量不足": "Insufficient power or capacity",
+  "超出编队容量": "Formation capacity exceeded",
   "羁绊效果": "Trait effects",
   "请从当前候选敌人中选择": "Choose from the current enemy offers",
   "选干员后点击地格，敌人从右侧进入。": "Select an operator and click a tile. Enemies enter from the right.",

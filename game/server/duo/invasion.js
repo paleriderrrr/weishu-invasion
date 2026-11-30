@@ -17,9 +17,8 @@ function groupFor(card, enemy, original, gd) {
   const slugHp = card.bonds.includes('mon_main_slug') ? 1.30 : 1;
   const peak = power(card.stats, 1.35 * slugHp, 1.10) * bondMargin * special;
   const size = Math.max(1, Math.min(original, Math.floor(original * base / peak)));
-  const uncapped = size * peak / (100 * (enemy.beFactor || 1));
-  const cost = Math.min(rounds.at(-1).budget, Math.max(1, Math.ceil(uncapped)));
-  return { original, size, cost, normalization: Math.min(1, cost / uncapped) };
+  const groupPower = size * peak / (100 * (enemy.beFactor || 1));
+  return { original, size, normalization: Math.min(1, rounds.at(-1).budget / groupPower) };
 }
 
 export function prepareInvasion(gd, rng, ops, excluded) {

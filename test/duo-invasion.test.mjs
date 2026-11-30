@@ -61,8 +61,7 @@ function stock(m, seat, card) {
 }
 function affordable(m, predicate = () => true) {
   const { cards, groups, rounds } = m.enemy.plan;
-  return Object.entries(cards).find(([id, c]) => c.tier === 1 && groups[id].cost <= rounds[1].budget
-    && groups[id].original <= rounds[1].capacity && predicate(c))?.[1];
+  return Object.entries(cards).find(([id, c]) => c.tier === 1 && groups[id].original <= rounds[1].capacity && predicate(c))?.[1];
 }
 function deploy(m, seat, tile) {
   const uid = m.enemy.order[seat].hand.find(Boolean).uid;
@@ -249,6 +248,20 @@ test('monster promotions inherit the operator reward policy and keep unclaimed o
   assert.deepEqual(m.view(0).monster.shop.rewardOffer, rewardOffer);
   act(m, 0, 'monster', 'g.reward', { idx: 0 });
   assert.equal(m.view(0).monster.shop.rewardOffer.queued, 0);
+});
+
+test('first round can deploy a Pathfinder Sniper group above the former power limit', t => {
+  const m = room(t), e = m.enemy;
+  // The sniper group used to cost 322 against a first-round limit of 162.
+  const id = 'enemy_1213_mtrsnp';
+  stock(m, 0, e.plan.cards[id]);
+  buy(m, 0, 0);
+  deploy(m, 0, e.plan.pen.tiles[0]);
+  assert.equal(e.preview(0)[0].count, 2);
+  buy(m, 0, 1);
+  // Two groups still require six capacity, above the four available in round one.
+  assert.throws(() => deploy(m, 0, e.plan.pen.tiles[1]), /CAPACITY/);
+  assert.equal(e.preview(0).length, 1);
 });
 
 test('tiles drive gate and delay, the far group reaches the native simulator at 45 seconds', t => {

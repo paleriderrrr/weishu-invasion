@@ -80,15 +80,14 @@ export class EnemyMarket extends Match {
     const projected = [...p.board.values()].filter(v => v.kind === 'chess' && v !== from.piece && v !== dest);
     if (to.area === 'board') projected.push(from.piece);
     if (from.area === 'board' && dest?.kind === 'chess' && dest !== from.piece) projected.push(dest);
-    let cost = 0, space = 0;
+    let space = 0;
     for (const piece of projected) {
       const group = this.group(piece);
       if (!group) return false;
-      cost += group.cost;
       space += group.original;
     }
     const limits = this.plan.rounds[this.round];
-    return projected.length <= MAX_ENEMY_TYPES && cost <= limits.budget && space <= limits.capacity;
+    return projected.length <= MAX_ENEMY_TYPES && space <= limits.capacity;
   }
 
   buyForBot(seat) {

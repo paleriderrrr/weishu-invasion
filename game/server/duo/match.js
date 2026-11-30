@@ -90,7 +90,7 @@ export class DuoMatch {
     if (msg.t === 'g.buy') {
       check(a.revision === stream.revision && p.shop.slots[msg.slot]?.id === a.id && !p.shop.slots[msg.slot]?.sold, 'SHOP_STALE');
     }
-    if (msg.t === 'g.move') check(this.enemy.permitsMove(p, msg.uid, msg.to), 'BUDGET');
+    if (msg.t === 'g.move') check(this.enemy.permitsMove(p, msg.uid, msg.to), 'CAPACITY');
     const result = this.enemy.handle(idOf(seat), msg);
     check(result?.ok, result?.error || 'ACTION');
     stream.revision++;

@@ -14,7 +14,7 @@ const gd = new GameData(getVersionData(version), 'mode_multi_normal');
 const inv = new MonsterData(monsterData(version), 'mode_multi_normal');
 const tiers = new Map(inv.visibleChess.map(id => [enemyKeyOfChess(id, inv), inv.chess(id).tier]));
 const counts = {}, tiersCounts = {}, rounds = [null];
-const report = ['# 规程双人标准模式出怪样本', '', '使用 v1.2.0 发行包的干员侧波次生成器。下表固定种子 1，末轮各领袖分列。预算取种子 1 至 8 的均值。', '',
+const report = ['# 规程双人标准模式出怪样本', '', '使用 v1.2.0 发行包的干员侧波次生成器。下表固定种子 1，末轮各领袖分列。参考值取种子 1 至 8 的均值。', '',
   '| 回合 | 模板 | 总量 | 种类 × 数量 |', '|---:|---|---:|---|'];
 for (let seed = 1; seed <= 8; seed++) {
   const rng = createRng(seed), setup = setupMatchWaves(gd, rng);
@@ -62,6 +62,6 @@ for (const [id,tier] of tiers) {
   groups[id] = tier === 6 ? 1 : Math.max(1, Math.min(cap, counts[id] ? median(counts[id]) : byTier[tier] ?? 1));
 }
 writeFileSync(new URL('./reference.json', import.meta.url), JSON.stringify({version, rounds, groups, byTier}, null, 2) + '\n');
-report.push('', '| 回合 | 平均只数 | 编队容量 | 战力预算 | 平均出怪跨度（模拟秒） |','|---:|---:|---:|---:|---:|',
+report.push('', '| 回合 | 平均只数 | 编队容量 | 原版参考战力 | 平均出怪跨度（模拟秒） |','|---:|---:|---:|---:|---:|',
   ...rounds.slice(1).map((r,i) => '| ' + [i+1, r.count,r.capacity,r.budget,r.window].join(' | ') + ' |'));
 writeFileSync(new URL('../../docs/DUO-WAVES.md', import.meta.url), report.join('\n') + '\n');
