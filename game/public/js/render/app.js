@@ -2239,7 +2239,7 @@ export async function createFieldView(host, options = {}) {
         if (v.groupCount >= 2) {
           if (mode === 'prep' && camKind === 'prep' && !v._tween && !lastPrep?.ps?.ready
             && dragState?.view !== v && !held.has(v.uid) && !marchState?.departures.has(v.uid)) {
-            groupFigures.update(v, v.groupCount, cam);
+            groupFigures.update(v, v.groupCount);
           } else groupFigures.hide(v);
         }
         if (v.remove) { dropView(key); if (mode === 'battle') gone.add(key); }

@@ -43,16 +43,6 @@ export class EnemyMarket extends Match {
     }
   }
 
-  // A frozen offer also belongs to its old shop level. Keep sold and newly opened slots empty.
-  onShopLevelUp(player) {
-    player.shop.slots = player.shop.slots.map(slot => {
-      if (slot?.kind !== 'chess' || slot.sold || this.gd.tierOf(slot.id) === player.shop.level) return slot;
-      const replacement = player._rollChessSlot();
-      if (replacement) replacement.frozen = slot.frozen;
-      return replacement;
-    });
-  }
-
   group(piece) {
     return this.plan.groups[enemyKeyOfChess(this.gd.baseIdOf(piece.id), this.gd)];
   }

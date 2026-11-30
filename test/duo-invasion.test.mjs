@@ -236,7 +236,7 @@ test('monster promotions inherit the operator reward policy and keep unclaimed o
   m.enemy.order[0].funds = 30;
   act(m, 0, 'monster', 'g.levelUp');
   assert.equal(m.view(0).operator.priv.shop.level, 1);
-  const card = Object.values(m.enemy.plan.cards).find(c => m.enemy.gd.shopCanRollChess(c.chessId, 2, 1));
+  const card = Object.values(m.enemy.plan.cards).find(c => c.tier === 2 && m.enemy.gd.shopCanRollChess(c.chessId, 2, 1));
   for (let i = 0; i < 2; i++) {
     stock(m, 0, card);
     for (let slot = 0; slot < 3; slot++) buy(m, 0, slot);

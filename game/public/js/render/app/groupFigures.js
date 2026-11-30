@@ -1,3 +1,5 @@
+import { UNIT } from '../style.js';
+
 // A deployed group still has a single interactive UnitView. Share its on-board Spine pose
 // among the little figures so a group does not each load and animate its own skeleton.
 export class GroupFigures {
@@ -24,7 +26,7 @@ export class GroupFigures {
     group.texture.destroy(true);
   }
 
-  capture(unit) {
+  capture(unit, flip) {
     const spine = unit.actor.spine;
     const bounds = spine.getLocalBounds();
     if (!(bounds.width > 0 && bounds.height > 0)) return null;
@@ -33,7 +35,6 @@ export class GroupFigures {
     const width = Math.ceil(bounds.width * k);
     const height = Math.ceil(bounds.height * k * scaleY);
     const texture = this.P.RenderTexture.create({ width: width + 2, height: height + 2 });
-    const flip = unit.visFacing < 0 ? -1 : 1;
     const originX = flip === -1 ? bounds.x + bounds.width : bounds.x;
     const matrix = new this.P.Matrix(k * flip, 0, 0, k * scaleY, 1 - k * flip * originX, 1 - k * scaleY * bounds.y);
     const { x, y, visible } = spine;
@@ -51,50 +52,47 @@ export class GroupFigures {
       spine.scale.set(sx, sy);
       spine.visible = visible;
     }
-    return texture;
+    return { texture, pixelsPerUnit: k, feetY: matrix.ty / texture.height };
   }
 
-  update(unit, count, camera) {
+  update(unit, count) {
     if (!unit.spineReady || !unit.actor?.spine || unit.swapT < 1 || !unit.root.visible) {
       this.hide(unit);
       return;
     }
 
+    const flip = unit.modelFlip();
     let group = this.groups.get(unit);
-    if (!group || group.count !== count || group.actor !== unit.actor || group.facing !== unit.visFacing) {
+    if (!group || group.count !== count || group.actor !== unit.actor || group.flip !== flip) {
       this.remove(unit);
-      const texture = this.capture(unit);
-      if (!texture) return;
+      const snapshot = this.capture(unit, flip);
+      if (!snapshot) return;
       const container = new this.P.Container();
       for (let i = 0; i < count; i++) {
-        const figure = new this.P.Sprite(texture);
-        figure.anchor.set(0.5);
+        const figure = new this.P.Sprite(snapshot.texture);
+        figure.anchor.set(0.5, snapshot.feetY);
         container.addChild(figure);
       }
       this.layer.addChild(container);
-      group = { count, actor: unit.actor, facing: unit.visFacing, texture, container };
+      group = { count, actor: unit.actor, flip, container, ...snapshot };
       this.groups.set(unit, group);
     }
 
-    const { x, y, z } = unit;
-    const tl = camera.project(x - 0.46, y + 0.46, z);
-    const tr = camera.project(x + 0.46, y + 0.46, z);
-    const bl = camera.project(x - 0.46, y - 0.46, z);
-    const br = camera.project(x + 0.46, y - 0.46, z);
-    const left = Math.max(tl.x, bl.x), right = Math.min(tr.x, br.x);
-    const top = Math.max(tl.y, tr.y), bottom = Math.min(bl.y, br.y);
-    const columns = count <= 3 ? count : Math.ceil(Math.sqrt(count));
+    const s = unit.screen.s;
+    const scale = s * UNIT.modelScale * unit.modelK / group.pixelsPerUnit;
+    const gap = Math.max(2, s * 0.04);
+    const width = group.texture.width * scale + gap;
+    const height = group.texture.height * scale + gap;
+    const columns = Math.min(count, 3);
     const rows = Math.ceil(count / columns);
-    const width = (right - left) / columns, height = (bottom - top) / rows;
-    if (!(width > 0 && height > 0)) { this.hide(unit); return; }
-    const scale = Math.min(width / group.texture.width, height / group.texture.height) * 0.90;
+    group.container.position.copyFrom(unit.root.position);
     group.container.children.forEach((figure, index) => {
       const row = Math.floor(index / columns);
       const members = Math.min(columns, count - row * columns);
-      const x0 = (left + right - members * width) / 2;
-      figure.position.set(x0 + (index % columns + 0.5) * width, top + (row + 0.5) * height);
+      figure.position.set((index % columns - (members - 1) / 2) * width, (row - (rows - 1) / 2) * height);
       figure.scale.set(scale);
     });
+    group.container.alpha = unit.root.alpha;
     group.container.zIndex = unit.root.zIndex;
     group.container.visible = true;
     unit.body.renderable = unit.shadow.renderable = unit.hud.renderable = false;

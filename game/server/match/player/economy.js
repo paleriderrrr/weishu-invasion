@@ -107,7 +107,7 @@ export class PlayerEconomy {
     const fresh = new Set();
     for (let i = 0; i < nChess; i++) {
       const kept = keep(oldChess[i], 'chess');
-      if (kept && (!this.gd.raw.duoGroupSpecies || this.gd.tierOf(kept.id) === this.shop.level)) slots.push(kept);
+      if (kept) slots.push(kept);
       else {
         const targeted = directed && i === 0 ? this._rollChessSlot(this.shop.level) : null;
         slots.push(targeted ?? this._rollChessSlot());
@@ -232,9 +232,6 @@ export class PlayerEconomy {
     const slot = this.shop.slots[slotIdx];
     if (!slot) return fail(ERR.BAD_TARGET);
     if (slot.sold) return fail(ERR.SOLD_OUT);
-    if (this.gd.raw.duoGroupSpecies && slot.kind === 'chess' && this.gd.tierOf(slot.id) !== this.shop.level) {
-      return fail(ERR.BAD_TARGET);
-    }
     const price = this.priceOf(slot);
     if (this.funds < price) return fail(ERR.NO_FUNDS);
     const handFull = this.equipHand ? this.handSlot(slot.kind) < 0 : freeSlot(this.hand) < 0;
@@ -309,7 +306,6 @@ export class PlayerEconomy {
     this.shop.upgradeDiscount = 0;
     this.shop.upgradePrice = this.gd.upgradeBase(this.shop.level) ?? 0;
     this._openLevelSlots();
-    this.m.onShopLevelUp?.(this);
     this.m.tickerFor('SHOP_LEVEL', [this.name, String(this.shop.level)], { playerId: this.playerId, param: String(this.shop.level) });
     this.m.dispatch(this, 'onLevelUp', { level: this.shop.level, price });
     this._afterSpend(price, 'levelUp');

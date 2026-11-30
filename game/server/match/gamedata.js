@@ -476,7 +476,6 @@ export class GameData {
     if (this.config.monsterOnly !== true) return true;
     const chess = this.chess(id);
     if (!chess || chess.tier > level || chess.price > monsterShop.tierCapByLevel[level]) return false;
-    if (this.raw.duoGroupSpecies && chess.tier !== level) return false;
     const rank = this.enemy(chess.assets?.spine)?.rank ?? this.enemy(chess.assets?.avatar)?.rank;
     return round >= monsterShop.availability.eliteMinRound || rank !== 'ELITE';
   }

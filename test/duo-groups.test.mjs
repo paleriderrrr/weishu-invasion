@@ -22,7 +22,7 @@ function room(t, seed) {
   return m;
 }
 
-test('every base species has exactly one regular shop level; both stars send the same sized pack', t => {
+test('every base species unlocks at its card tier; both stars send the same sized pack', t => {
   const m = room(t, 4), gd = m.enemy.gd;
   const plan = prepareInvasion(gd, null, m.ops.gd, []);
   const ui = duoGroupChess(raw.chess);
@@ -31,7 +31,7 @@ test('every base species has exactly one regular shop level; both stars send the
     assert(!ids.has(card.name), card.name);
     ids.add(card.name);
     const levels = [1, 2, 3, 4, 5, 6].filter(level => gd.shopCanRollChess(card.chessId, level, 14));
-    assert.deepEqual(levels, [ui[card.chessId].tier], card.name);
+    assert.deepEqual(levels, [1, 2, 3, 4, 5, 6].slice(ui[card.chessId].tier - 1), card.name);
     assert.equal(ui[card.goldenId].tier, card.tier);
     if (!packedSpecies[key]) continue;
     assert(raw.chess[card.chessId].tier < card.tier);
@@ -45,8 +45,9 @@ test('every base species has exactly one regular shop level; both stars send the
   assert.equal(plan.groups.enemy_1000_gopro_2.size, 4);
 });
 
-test('four seats draw only their current tier when opening, refreshing, freezing and upgrading', t => {
+test('leveling the monster shop keeps offers and sold slots, and refreshing mixes unlocked tiers', t => {
   const ui = duoGroupChess(raw.chess);
+  const tierTwoRolls = new Set();
   for (const seed of [1, 4, 18, 37]) {
     const m = room(t, seed), e = m.enemy;
     e.startMarketRound(1);
@@ -54,40 +55,44 @@ test('four seats draw only their current tier when opening, refreshing, freezing
       const checkShop = () => {
         const shop = p.privateView().shop, slots = shop.slots.filter(s => s && !s.sold);
         assert(slots.length);
-        for (const s of slots) assert.equal(ui[s.id].tier, shop.level, s.id);
+        for (const s of slots) assert(ui[s.id].tier <= shop.level, s.id);
+        return slots;
       };
       checkShop();
-      const wrong = Object.values(e.plan.cards).find(c => c.tier === 4);
-      const first = p.shop.slots[0];
-      p.shop.slots[0] = { ...first, id: wrong.chessId, frozen: true };
-      const funds = p.funds;
-      assert.equal(p.buy(0).error, 'BAD_TARGET');
-      assert.equal(p.funds, funds);
-      p.rollShop({ keepFrozen: true });
-      checkShop();
       p.funds = 1000;
-      e.round = 14;
-      for (let tier = 2; tier <= 6; tier++) {
-        assert(p.buy(0).ok);
-        assert(p.freeze().ok);
+      assert(p.buy(0).ok);
+      assert(p.freeze().ok);
+      const before = structuredClone(p.shop.slots);
+      assert(p.levelUp().ok);
+      assert.equal(p.shop.level, 2);
+      assert.deepEqual(p.shop.slots.slice(0, before.length), before);
+      assert(p.shop.slots.slice(before.length).every(slot => slot === null));
+      assert.equal(p.shop.slots[0].sold, true);
+      p.rollShop({ keepFrozen: true });
+      assert.deepEqual(p.shop.slots[1], before[1]);
+      assert(p.buy(1).ok);
+      assert(p.refresh().ok);
+      for (const slot of checkShop()) tierTwoRolls.add(ui[slot.id].tier);
+      for (let level = 3; level <= 6; level++) {
+        const offers = structuredClone(p.shop.slots);
         assert(p.levelUp().ok);
-        assert.equal(p.shop.slots[0].sold, true);
-        assert(p.shop.slots.filter(s => s && !s.sold).every(s => s.frozen));
-        checkShop();
+        assert.deepEqual(p.shop.slots.slice(0, offers.length), offers);
+        assert(p.shop.slots.slice(offers.length).every(slot => slot === null));
         assert(p.refresh().ok);
         checkShop();
       }
     }
   }
+  assert.deepEqual([...tierTwoRolls].sort(), [1, 2]);
 });
 
-test('512 room draws keep stock at all six levels without borrowing another tier', t => {
+test('512 room draws keep stock at all six card tiers', t => {
   const { gd } = room(t, 4).enemy;
   for (let seed = 1; seed <= 512; seed++) {
     const banned = new Set(drawDisabledBonds(gd, createRng(seed)).banned);
     const eligible = gd.visibleChess.filter(id => !banned.has(id));
     for (let tier = 1; tier <= 6; tier++) {
-      assert(eligible.some(id => gd.shopCanRollChess(id, tier, tier === 1 ? 1 : 14)), seed + '/' + tier);
+      assert(eligible.some(id => gd.tierOf(id) === tier && gd.shopCanRollChess(id, tier, tier === 1 ? 1 : 14)), seed + '/' + tier);
     }
   }
 });
