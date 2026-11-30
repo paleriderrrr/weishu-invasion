@@ -14,6 +14,21 @@
   gap: 10px;
   padding-inline: 3px;
 }
+.duo-mode-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.duo-mode-picker .btn,
+.duo-mode-picker .btn__label {
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+}
+.duo-mode-picker .btn[aria-pressed="true"] {
+  outline: 2px solid #62ead0;
+  outline-offset: -4px;
+}
 .duo-camps {
   display: flex;
   gap: 2px;

@@ -37,6 +37,7 @@ export class EnemyMarket extends Match {
   startMarketRound(round) {
     this.round = round;
     for (const p of this.order) {
+      if (!p.alive) continue;
       if (round > 1) p.endPrep();
       p.startRound(round);
     }

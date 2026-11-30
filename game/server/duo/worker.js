@@ -2,6 +2,7 @@ import { parentPort } from 'node:worker_threads';
 import { randomBytes } from 'node:crypto';
 import { setData, getVersionData } from '../data.js';
 import { LOBBY_DEFAULT_VERSION } from '../../shared/versions.js';
+import { DEFAULT_FORMAT, MATCH_SEATS } from '../../shared/duo.js';
 import { setData as setOps, getVersionData as opsData } from '../../../game_ops/server/data.js';
 
 // As in the version match host, install the season before loading simulation content.
@@ -31,13 +32,15 @@ function dispatch(a, key) {
   const reply = (status, data) => ({ status, data });
   let code = a.code;
   if (a.type === 'create') {
-    code = [...rooms].find(([, r]) => r.keys[0] === key)?.[0];
+    const format = a.format ?? DEFAULT_FORMAT;
+    if (typeof format !== 'string' || !Object.hasOwn(MATCH_SEATS, format)) return reply(400, { error: 'ACTION' });
+    code = [...rooms].find(([, r]) => r.keys[0] === key && r.match.format === format)?.[0];
     if (!code) {
       if (rooms.size >= 12) return reply(429, { error: 'FULL' });
       do {
         code = randomBytes(3).toString('hex').toUpperCase();
       } while (rooms.has(code));
-      rooms.set(code, { match: new DuoMatch(), keys: [], seen: Date.now() });
+      rooms.set(code, { match: new DuoMatch(undefined, undefined, format), keys: [], seen: Date.now() });
       startClock();
     }
   }
@@ -54,8 +57,7 @@ function dispatch(a, key) {
     room.seen = Date.now();
     if (a.type === 'leave' && match.phase === 'waiting') {
       keys.splice(seat, 1);
-      match.players.splice(seat, 1);
-      match.players.forEach((p, i) => Object.assign(p, { seat: i, playerId: 'duo-' + i, name: (i < 2 ? 'A' : 'B') + (i % 2 + 1) }));
+      match.leaveWaiting(seat);
       if (!keys.length) rooms.delete(code);
       return reply(200, { left: true });
     }

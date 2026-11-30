@@ -1022,7 +1022,7 @@ export function LobbyScreen() {
       </aside>
       <section class="hub-entries" aria-label=${t('模拟方式')}>
         <div class="hub-mode-switch" role="group" aria-label=${t('模拟方式')}>
-          <button type="button" onClick=${() => location.assign('/duo/')}>${t('双人协防对抗')}</button>
+          <button type="button" onClick=${() => location.assign('/duo/')}>${t('对抗模式')}</button>
           ${MODE_CARDS.map((c) => html`<button type="button" aria-pressed=${hubMode === c.id ? 'true' : 'false'} onClick=${() => setHubMode(c.id)}><${Icon} name=${c.icon} />${t(c.id === 'solo' ? '个人模拟' : '联合模拟')}</button>`)}
         </div>
         <button type="button" class="hub-quick" onClick=${() => {

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useLayoutEffect } from '../vendor/hooks.mo
 import { Button, Modal, html } from '../js/ui/components.js';
 import { GIcon } from '../js/ui/gameComponents.js';
 import { t } from '../../shared/i18n.js';
-import { teamOf } from '../../shared/duo.js';
+import { DEFAULT_FORMAT, seatLabel } from '../../shared/duo.js';
 
 let refresh;
 let side = 'operator';
@@ -22,7 +22,9 @@ let state,
   message = '',
   errorCode = '',
   pending = false;
-const seatName = (i) => (teamOf(i) === 0 ? 'A' : 'B') + ((i % 2) + 1) + (state?.bots?.[i] ? ' · AI' : '');
+const formats = ['1v1', '2v2', 'ffa'];
+const formatName = format => format === '1v1' ? '1V1' : format === 'ffa' ? t('四人混战') : t('双人协防对抗');
+const seatName = i => seatLabel(state?.format, i) + (state?.bots?.[i] ? ' · AI' : '');
 const phaseName = () =>
   ({
     operator: t('干员部署'),
@@ -99,11 +101,15 @@ async function request(type, extra, round) {
     paint();
   }
 }
-function enter() {
+function enter(format, setFormat) {
   return html`<section class="room">
-    <h2>${t('四人开局')}</h2>
+    <h2>${t('对抗模式')}</h2>
+    <div class="duo-mode-picker" role="group" aria-label=${t('模式')}>
+      ${formats.map(value => html`<${Button} key=${value} active=${value === format}
+        aria-pressed=${value === format} onClick=${() => setFormat(value)}>${formatName(value)}<//>`)}
+    </div>
     <div class="controls">
-      <button class="primary" onClick=${() => send('create')}>${t('创建房间')}</button>
+      <button class="primary" disabled=${pending} onClick=${() => send('create', { format })}>${t('创建房间')}</button>
       <input
         aria-label=${t('房间码')}
         maxlength="6"
@@ -126,12 +132,12 @@ function CampScreen({camp, hidden}) {
 }
 function room(prep) {
   const result = state.phase !== 'over' ? null :
-    state.teamHp[0] === state.teamHp[1]
-      ? t('平局')
-      : (state.teamHp[0] > state.teamHp[1] ? 'A' : 'B') + ' · ' + t('胜利');
+    state.winner == null
+      ? (state.operator?.result?.reason === 'duel-draw' ? t('平局') : t('对局结束'))
+      : (state.format === '2v2' ? ['A', 'B'][state.winner] : seatName(state.winner)) + ' · ' + t('胜利');
   return html`${state.phase === 'waiting'
       ? html`<section class="panel">
-          <h2>${t('等待玩家')} · ${state.ready.length}/4</h2>
+          <h2>${formatName(state.format)} · ${state.ready.length}/${state.seatCount}</h2>
           <p><b>${t('房间码')} ${code}</b> · ${seatName(state.seat)}</p>
           <p>${state.ready.map((_, i) => html`<span class="seat">${seatName(i)}</span>`)}</p>
           ${state.seat === 0 && html`<button class="primary" disabled=${pending} onClick=${() => send('fillBots')}>${t('用 AI 补满空位')}</button>`}
@@ -144,6 +150,7 @@ function room(prep) {
 }
 export function DuoScreen() {
   const [, update] = useState(() => { restore(); return 0; });
+  const [format, setFormat] = useState(DEFAULT_FORMAT);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     refresh = update;
@@ -160,7 +167,8 @@ export function DuoScreen() {
     <div class="duo-toolbar">
       ${prep ? html`<nav class="duo-camps" aria-label=${t('攻防备战')}>
         ${[
-          ['operator', 'shield', t('干员部署')],
+          ['operator', 'shield', Number.isInteger(state.attackerSeat) && state.attackerSeat !== state.opponentSeat
+            ? t('干员部署') + ' · ' + seatName(state.attackerSeat) : t('干员部署')],
           ['monster', 'sword', Number.isInteger(state.opponentSeat)
             ? t('出怪阵型') + ' · ' + seatName(state.opponentSeat) : t('出怪阵型')],
         ].map(([camp, icon, label]) => html`<${Button} key=${camp} size="sm"
@@ -172,12 +180,12 @@ export function DuoScreen() {
         aria-haspopup="dialog" aria-expanded=${settingsOpen ? 'true' : 'false'}
         onClick=${() => setSettingsOpen(true)}><${GIcon} name="gear" class="btn__icon" /><//>
     </div>
-    ${state && catalog ? room(prep) : enter()}
+    ${state && catalog ? room(prep) : enter(format, setFormat)}
     <output class="notice" role="status">${message}</output>
     <${Modal} open=${settingsOpen} onClose=${closeSettings} title=${t('设置')} class="duo-settings-dialog"
       actions=${html`<${Button} size="sm" variant="secondary" onClick=${closeSettings}>${t('关闭')}<//>`}>
       ${state ? html`<div class="duo-room-info">
-        <div><b>${t('房间码')} ${code}</b> · ${seatName(state.seat)}</div>
+        <div><b>${t('房间码')} ${code}</b> · ${formatName(state.format)} · ${seatName(state.seat)}</div>
         ${state.phase !== 'waiting' ? html`<div>${phaseName()} · ${t('回合')} ${state.round}/${state.maxRounds}</div>
           <div class="duo-room-score">${state.hp.map((n, i) => html`<span key=${i}>${seatName(i)} ${n}</span>`)}</div>` : null}
       </div>` : null}

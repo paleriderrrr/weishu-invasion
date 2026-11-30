@@ -22,12 +22,12 @@ function until(m, done) {
     assert.deepEqual(m.sched.errors, []);
   }
 }
-function room(t, bots = false) {
-  const m = new DuoMatch(raw, 4);
+function room(t, bots = false, format) {
+  const m = new DuoMatch(raw, 4, format);
   t.after(() => m.dispose());
   m.join(0);
   if (bots) m.fillBots(0, 0);
-  else for (let seat = 1; seat < 4; seat++) m.join(0);
+  else for (let seat = 1; seat < m.seatCount; seat++) m.join(0);
   const o = m.ops;
   assert.equal(o.phase, 'INFO_CHECK');
   until(m, () => {
@@ -431,4 +431,88 @@ test('a defender whose teammate is out takes the first-line loss without an assi
   const next = m.view(0).hp;
   assert.ok(next[0] < hp[0]);
   assert.deepEqual(next.slice(1), hp.slice(1));
+});
+
+test('a 1v1 room starts with two seats and settles a lethal leak directly for the winner', t => {
+  const m = room(t, false, '1v1');
+  assert.equal(m.view(0).seatCount, 2);
+  assert.equal(m.view(0).format, '1v1');
+  assert.deepEqual(m.ops.attackTargets(), [1, 0]);
+  assert.throws(() => m.join(m.sched.now()), /FULL/);
+  const p = m.ops.order[0], attacker = 1;
+  p.lp = 1;
+  stock(m, attacker, affordable(m));
+  buy(m, attacker, 0);
+  deploy(m, attacker, m.enemy.plan.pen.tiles[0]);
+  assert.equal(m.view(0).operator.priv.nextEnemies.length, 1);
+  assert.equal(m.view(1).operator.priv.nextEnemies.length, 0);
+  for (const p of m.ops.order) act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  until(m, () => m.phase === 'assist' || m.ops.phase === 'SETTLE');
+  assert.equal(m.ops.phase, 'SETTLE');
+  assert.equal(m.view(0).hp[0], 0);
+  assert.equal(m.enemy.order[0].alive, false);
+  until(m, () => m.phase === 'over');
+  assert.equal(m.view(0).winner, 1);
+  assert.equal(m.view(0).operator.result.victory, false);
+  assert.equal(m.view(1).operator.result.victory, true);
+});
+
+test('1v1 can start with one bot and a remaining human wins on opponent departure', t => {
+  const m = room(t, true, '1v1');
+  assert.deepEqual(m.view(0).bots, [false, true]);
+  until(m, () => m.ops.order[1].ready);
+  assert.ok(m.enemy.order[1].stats.buys > 0);
+  const humans = room(t, false, '1v1');
+  act(humans, 1, 'operator', 'g.leave');
+  assert.equal(humans.phase, 'over');
+  assert.equal(humans.view(0).winner, 0);
+});
+
+test('free-for-all visits all three opponents and a three-survivor round routes each army once', t => {
+  const m = room(t, false, 'ffa');
+  for (const [round, expected] of [[1, [1,0,3,2]], [2, [2,3,0,1]], [3, [3,2,1,0]]]) {
+    m.ops.round = round;
+    assert.deepEqual(m.ops.attackTargets(), expected);
+  }
+  m.ops.round = 1;
+  act(m, 3, 'operator', 'g.leave');
+  assert.deepEqual(m.ops.attackTargets(), [1,2,0,null]);
+  m.ops.round = 2;
+  assert.deepEqual(m.ops.attackTargets(), [2,0,1,null]);
+  m.ops.round = 1;
+  const used = new Set();
+  for (const p of m.ops.alivePlayers()) {
+    const card = affordable(m, c => !used.has(c.chessId));
+    used.add(card.chessId);
+    stock(m, p.seat, card);
+    buy(m, p.seat, 0);
+    deploy(m, p.seat, m.enemy.plan.pen.tiles[0]);
+  }
+  for (const p of m.ops.alivePlayers()) {
+    const view = m.view(p.seat);
+    assert.notEqual(view.opponentSeat, view.attackerSeat);
+    const group = m.enemy.preview(view.attackerSeat)[0];
+    assert.deepEqual(view.operator.priv.nextEnemies.map(row => row.enemyKey), [group.enemyKey]);
+    act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  }
+  until(m, () => m.phase === 'duel' && m.ops.fields.every(f => f.battle.enemies.length));
+  const sources = m.ops.fields.map(f => f.battle.enemies[0].sourcePlayerId);
+  assert.deepEqual(sources, ['duo-2', 'duo-0', 'duo-1']);
+  until(m, () => m.phase === 'assist' || m.ops.phase === 'SETTLE');
+  assert.equal(m.ops.phase, 'SETTLE');
+});
+
+test('free-for-all uses remaining life at the round limit with a draw on a shared lead', t => {
+  for (const [hp, winner] of [[[14,23,24,3], 2], [[25,12,25,3], null]]) {
+    const m = room(t, false, 'ffa');
+    m.ops.order.forEach((p, i) => { p.lp = hp[i]; });
+    m.ops.round = m.ops.gd.lastRound;
+    m.ops.afterSettle();
+    for (const p of m.ops.order) {
+      const view = m.view(p.seat);
+      assert.equal(view.phase, 'over');
+      assert.equal(view.winner, winner);
+      assert.equal(view.operator.result.victory, winner === p.seat);
+    }
+  }
 });

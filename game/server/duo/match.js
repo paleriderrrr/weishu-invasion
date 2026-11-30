@@ -4,7 +4,7 @@ import { getVersionData } from '../../../game_ops/server/data.js';
 import { VirtualScheduler } from '../../../game_ops/server/match/scheduler.js';
 import { KITTED_CHARS } from '../../../game_ops/server/sim/content/kits/index.js';
 import { LOBBY_DEFAULT_VERSION as version, versionById } from '../../shared/versions.js';
-import { MAX_ENEMY_GROUPS } from '../../shared/duo.js';
+import { DEFAULT_FORMAT, MATCH_SEATS, MAX_ENEMY_GROUPS, seatLabel, teamOf } from '../../shared/duo.js';
 import { EnemyMarket } from './enemies.js';
 import { operatorRoom } from './operatorRoom.js';
 import { OperatorMatch } from './operators.js';
@@ -15,9 +15,12 @@ const idOf = seat => 'duo-' + seat;
 const phaseName = p => ({ PREP: 'prep', COMBAT: 'duel', UNITE: 'assist', RESULT: 'over' })[p] || 'operator';
 
 export class DuoMatch {
-  constructor(raw = getVersionData(version), seed = randomBytes(4).readUInt32LE()) {
+  constructor(raw = getVersionData(version), seed = randomBytes(4).readUInt32LE(), format = DEFAULT_FORMAT) {
+    check(Object.hasOwn(MATCH_SEATS, format), 'ACTION');
     this.raw = raw;
     this.seed = seed;
+    this.format = format;
+    this.seatCount = MATCH_SEATS[format];
     this.players = [];
     this.profiles = new WeakMap();
     this.frames = [];
@@ -26,18 +29,24 @@ export class DuoMatch {
   get phase() { return this.ops ? phaseName(this.ops.phase) : 'waiting'; }
 
   join(now, bot = false, profile) {
-    check(!this.ops && this.players.length < 4, 'FULL');
+    check(!this.ops && this.players.length < this.seatCount, 'FULL');
     const seat = this.players.length;
-    this.players.push({ seat, playerId: idOf(seat), name: (seat < 2 ? 'A' : 'B') + (seat % 2 + 1),
+    this.players.push({ seat, playerId: idOf(seat), name: seatLabel(this.format, seat),
       isBot: bot, connected: true });
     if (profile && !bot) this.profiles.set(this.players[seat], profile);
-    if (seat === 3) this.start(now);
+    if (this.players.length === this.seatCount) this.start(now);
     return seat;
   }
 
   fillBots(seat, now) {
     check(seat === 0 && !this.ops, 'PHASE');
-    while (this.players.length < 4) this.join(now, true);
+    while (this.players.length < this.seatCount) this.join(now, true);
+  }
+
+  leaveWaiting(seat) {
+    check(!this.ops, 'PHASE');
+    this.players.splice(seat, 1);
+    this.players.forEach((p, i) => Object.assign(p, { seat: i, playerId: idOf(i), name: seatLabel(this.format, i) }));
   }
 
   start(now) {
@@ -47,7 +56,7 @@ export class DuoMatch {
       scheduler: this.sched, seats: this.players, clientCombat: false, onEnd() {}, broadcast() {}, send() { return true; } };
     const enemySeats = this.players.map(seat => ({ ...seat }));
     const operatorLobby = operatorRoom(this.raw, version, this.players, this.profiles);
-    this.ops = new OperatorMatch({ ...options, data: this.raw,
+    this.ops = new OperatorMatch({ ...options, data: this.raw, format: this.format,
       send: (id, msg) => this.capture(this.players.findIndex(p => p.playerId === id), msg),
       broadcast: msg => { for (const p of this.players) if (!p.isBot) this.capture(p.seat, msg); } });
     this.enemy = new EnemyMarket({ ...options, seats: enemySeats, fixedDeployCap: MAX_ENEMY_GROUPS,
@@ -65,7 +74,7 @@ export class DuoMatch {
     if (!f) return false;
     if (msg.t === 'm.field') { f.field = msg; f.snap = null; }
     if (msg.t === 'b.snap') f.snap = msg;
-    if (msg.t === 'm.public' || msg.t === 'm.private') return true;
+    if (msg.t === 'm.public' || msg.t === 'm.private' || msg.t === 'm.result') return true;
     f.recent.push({ seq: ++f.seq, msg });
     if (f.recent.length > 80) f.recent.shift();
     return true;
@@ -101,17 +110,25 @@ export class DuoMatch {
 
   view(seat, cursor) {
     const m = this.ops;
-    const common = { seat, phase: this.phase, bots: this.players.map(p => p.isBot),
-      ready: this.players.map(p => !!m?.order[p.seat]?.ready), history: [] };
+    const common = { seat, phase: this.phase, format: this.format, seatCount: this.seatCount,
+      bots: this.players.map(p => p.isBot), ready: this.players.map(p => !!m?.order[p.seat]?.ready), history: [] };
     if (!m) return common;
     const op = m.order[seat], f = this.frames[seat];
     const hp = m.order.map(p => p.lp);
     const pub = m.publicView();
     const priv = op.privateView();
     const newFrames = f.recent.filter(e => e.seq > (Number.isInteger(cursor) ? cursor : f.seq)).map(e => e.msg);
-    const teamHp = [hp[0] + hp[1], hp[2] + hp[3]];
-    const team = Math.floor(seat / 2);
-    const result = m.lastResultMsg && { ...m.lastResultMsg, playerId: op.playerId, victory: teamHp[team] > teamHp[1 - team] };
+    const teamHp = m.teamMode ? m.scores() : null;
+    const won = playerSeat => m.winner === (m.teamMode ? teamOf(playerSeat) : playerSeat);
+    const completedRounds = m.completedRounds ?? m.lastResultMsg?.roundsPassed;
+    const result = m.lastResultMsg && {
+      ...m.lastResultMsg, playerId: op.playerId, victory: won(seat),
+      roundsPassed: completedRounds,
+      players: m.lastResultMsg.players.map(p => ({
+        ...p, victory: p.alive && !p.left && won(p.seat),
+        roundsPassed: p.alive ? completedRounds : p.roundsPassed,
+      })),
+    };
     const operator = { pub, priv, result: result || null, cursor: f.seq, events: newFrames,
       field: m.phase === 'PREP' && !f.field?.prep ? null : f.field, snap: f.snap };
     let monster = null;
@@ -121,7 +138,10 @@ export class DuoMatch {
       monster = { ...view, revision: f.revision, ready: op.ready, alive: op.alive, lp: op.lp,
         canReady: priv.canReady && p.tempEmpty, invasionWave: this.enemy.preview(seat) };
     }
-    return { ...common, round: m.round, maxRounds: m.gd.lastRound, hp, teamHp, opponentSeat: m.rivals()[seat],
+    const targets = m.battleTargets ?? m.attackTargets();
+    const attacker = targets.indexOf(seat);
+    return { ...common, round: m.round, maxRounds: m.gd.lastRound, hp, teamHp, winner: m.winner,
+      opponentSeat: targets[seat], attackerSeat: attacker < 0 ? null : attacker,
       deadline: m.deadline, operator, monster, monsterStage: this.enemy.stageId, monsterBonds: this.enemy.gd.invasionBondView, monsterDisabled: [...this.enemy.disabledBonds] };
   }
 
