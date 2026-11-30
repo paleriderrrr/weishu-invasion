@@ -1,4 +1,8 @@
 {
+  "用 AI 补满空位": "Fill empty seats with AI",
+  "上门": "Upper gate",
+  "下门": "Lower gate",
+  "点击怪物，再点目标格换位。格内秒数为整组开始出怪的时间。": "Select a monster, then a tile to swap. Each tile shows when its group begins to spawn.",
   "换入": "Replace",
   "本轮对阵": "Round matchups",
   "进攻方": "Attacker",

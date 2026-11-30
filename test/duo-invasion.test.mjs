@@ -22,11 +22,12 @@ test('both shops and formations are controlled by the same seat throughout a lon
   const p = m.players[0], id = m.plan.starter;
   assert.ok(m.deadline >= 150_000 && m.deadline > m.gd.prepTime(1) * 1000);
   m.edit(0, { type:'tile', id:'chess_char_1_01_a', row:9, col:4, dir:'RIGHT', round:1 }, 100_000);
-  m.edit(0, { type:'position', id, slot:5, round:1 }, 100_001);
+  const tile = m.plan.pen.tiles[5];
+  m.edit(0, { type:'position', id, row:tile.r, col:tile.c, round:1 }, 100_001);
   assert.equal(m.view(0).slots[5], id);
   assert.equal(p.units.length, 1);
   assert.equal(m.players[1].slots[0], id);
-  assert.throws(() => m.edit(0, {type:'position', id, slot:8, round:1}, 0));
+  assert.throws(() => m.edit(0, {type:'position', id, row:16, col:7, round:1}, 0));
   p.enemyShop.funds = 100;
   m.edit(0, {type:'upgrade', side:'enemy', level:1, round:1}, 0);
   assert.equal(p.operatorShop.level,1);
@@ -34,19 +35,35 @@ test('both shops and formations are controlled by the same seat throughout a lon
   assert.equal(m.hp[0],m.gd.startLp(m.openingBands()[0]));
 });
 
-test('fixed group sizes, separate gates, whole-group order and swaps reach the battle wave', () => {
-  const m = room(), ids = Object.keys(m.tiers).slice(0, 2), [a,b] = ids;
-  const packs = Object.fromEntries(ids.map(id => [id, 2*m.plan.groups[id].size]));
-  const wave = slots => invasionSpawns(packs, slots, m.plan, m.inv, m.gd, 2, 7);
-  const first = wave([a,b]), swapped = wave([b,null,null,a]);
-  for (const [out, order] of [[first,[a,b]], [swapped,[b,a]]]) {
-    assert.deepEqual(out.spawns.map(s => s.enemyKey), order);
-    const [up,down] = out.spawns;
-    assert.equal(up.invasionBonds.gate,'upper');
-    assert.equal(down.invasionBonds.gate,'lower');
-    assert.ok(up.time+(up.count-1)*up.interval < down.time);
-    assert.deepEqual(out.routes[down.routeIndex].start,[9,10]);
-    for (const spawn of out.spawns) assert.equal(spawn.count, packs[spawn.enemyKey]);
+test('native pen squares set the gate and absolute start time for fixed groups', () => {
+  const m = room(), [a,b] = Object.keys(m.tiers);
+  const packs = {[a]:2*m.plan.groups[a].size,[b]:2*m.plan.groups[b].size};
+  const {tiles,gates,bounds} = m.plan.pen;
+  assert.deepEqual(bounds,{r0:12,r1:17,c0:7,c1:13});
+  assert.equal(tiles.length,40);
+  for (const g of gates) assert.ok(!tiles.some(t => t.r === g.r && t.c === g.c));
+  const make = (left,right) => {
+    const slots = Array(tiles.length).fill(null);
+    slots[left]=a;
+    slots[right]=b;
+    return invasionSpawns(packs,slots,m.plan,m.inv,m.gd,2,7);
+  };
+  const near = tiles.findIndex(t=>t.delay===0 && t.gateIndex===0);
+  const lower = tiles.findIndex(t=>t.delay===0 && t.gateIndex===1);
+  const far = tiles.findIndex(t=>t.delay===45 && t.gateIndex===1);
+  assert.deepEqual(make(near,lower).spawns.map(s=>s.time),[0,0]);
+  const {spawns,routes}=make(near,far);
+  assert.deepEqual(spawns.map(s=>s.time),[0,45]);
+  assert.deepEqual(spawns.map(s=>s.count),[packs[a],packs[b]]);
+  assert.deepEqual(routes[spawns[1].routeIndex].start,[9,10]);
+  assert.equal(spawns[1].invasionBonds.gate,'lower');
+  assert.deepEqual(make(far,near).spawns.map(s=>s.enemyKey),[b,a]);
+  for (const [slot,tile] of tiles.entries()) {
+    const slots = Array(tiles.length).fill(null);
+    slots[slot] = a;
+    const [spawn] = invasionSpawns({[a]:packs[a]},slots,m.plan,m.inv,m.gd,2,1).spawns;
+    const dist=Math.min(...gates.map(g=>Math.abs(tile.r-g.r)+Math.abs(tile.c-g.c)));
+    assert.equal(spawn.time,7.5*(dist-1));
   }
 });
 
@@ -117,7 +134,8 @@ test('the shop offers an affordable swap; the swap preserves position and stale 
     const action = { type:'replace', id, out, count, round:1 };
     assert.throws(() => m.edit(0,{...action,count:count+1},0));
     assert.deepEqual(p.packs,{[out]:count});
-    m.edit(0,{type:'position',id:out,slot:6,round:1},0);
+    const tile = m.plan.pen.tiles[6];
+    m.edit(0,{type:'position',id:out,row:tile.r,col:tile.c,round:1},0);
     m.edit(0,action,0);
     assert.deepEqual(p.packs,{[id]:m.plan.groups[id].size});
     assert.equal(p.slots[6],id);
@@ -150,20 +168,39 @@ test('an assist timeout does not bill monsters still walking or waiting to enter
   assert.deepEqual(m.history[0].damage,[0,0,0,0]);
 });
 
-test('heavy groups occupy more of the reference wave window, including when placed last', () => {
-  const m = room(), ids = Object.keys(m.plan.cards);
-  const [a,b] = ids;
-  const plan = { ...m.plan, groups: { ...m.plan.groups } };
-  const packs = { [a]:1, [b]:1 };
-  plan.groups[a] = {size:1,original:1,cost:25,normalization:1};
-  plan.groups[b] = {...plan.groups[a]};
-  const wave = slots => invasionSpawns(packs,slots,plan,m.inv,m.gd,0,7).spawns;
-  const cheap = wave([a,b]);
-  plan.groups[b] = {...plan.groups[b],cost:1500};
-  for (const slots of [[a,b],[b,a]]) {
-    const result = wave(slots);
-    assert.ok(result[1].time > cheap[1].time + 5);
-    assert.deepEqual(result.map(s => s.count),[1,1]);
-    assert.deepEqual(result.map(s => s.enemyKey),slots);
+test('a host fills only empty seats with bots; living bots play both sides and ready every round', () => {
+  const m = new DuoMatch(raw, 12);
+  m.join(0);
+  m.join(0);
+  assert.throws(() => m.fillBots(1,0));
+  m.fillBots(0,0);
+  assert.deepEqual(m.view(0).bots,[false,false,true,true]);
+  assert.deepEqual(m.view(0).ready,[false,false,true,true]);
+  assert.throws(() => m.fillBots(0,0));
+  for (let round=1;round<=3;round++) {
+    assert.equal(m.phase,'prep');
+    for (const seat of [2,3]) {
+      const p = m.players[seat], f = m.view(seat);
+      assert.ok(p.units.length && f.formation.count && p.ready);
+      assert.ok(f.formation.used <= f.budget && f.formation.space <= f.capacity);
+      assert.ok(p.units.every(u=>m.gd.tierOf(u.chessId)<=p.operatorShop.level));
+      assert.ok(Object.keys(p.packs).every(id=>m.tiers[id]<=p.enemyShop.level));
+    }
+    for (const seat of [0,1]) m.edit(seat,{type:'ready',round,value:true},0);
+    m.tick(0,30000);
+    if (m.phase==='assist') m.tick(0,30000);
   }
+  assert.ok(m.players[2].operatorShop.level>1 && m.players[2].enemyShop.level>1);
+});
+
+test('a back-row group actually enters combat at 45 seconds', () => {
+  const m = room();
+  const cell=m.plan.pen.tiles.find(t=>t.delay===45);
+  m.edit(2,{type:'position',id:m.plan.starter,row:cell.r,col:cell.c,round:1},0);
+  m.startFirst();
+  const field=m.fields[0];
+  while(field.time < 44.9) field.step();
+  assert.equal(field.enemies.length,0);
+  while(field.time < 45.1) field.step();
+  assert.ok(field.enemies.length>0);
 });

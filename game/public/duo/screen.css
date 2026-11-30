@@ -225,8 +225,11 @@ footer {
   display: block;
 }
 
-.formation { display: grid; grid-template-columns: auto repeat(4, minmax(0,1fr)); align-items: stretch; gap: .25rem; margin: .7rem 0 .4rem; }
-.formation b { align-self: center; }
-.formation button { min-width: 0; padding: .4rem .2rem; overflow-wrap: anywhere; }
+.formation { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 2px; margin: .7rem 0 .4rem; }
+.formation button, .formation .pen-wall { min-width: 0; min-height: 2.7rem; padding: .2rem; text-align: center; }
+.formation button { font-size: .76rem; overflow-wrap: anywhere; line-height: 1.2; }
+.formation button b, .formation button span { display: block; }
+.formation button:disabled { opacity: .72; }
+.formation .pen-wall { display: grid; place-items: center; background: #482c2d; color: #ffc1ab; }
 .formation .chosen { outline: 2px solid currentColor; }
 .bond-desc { white-space: pre-line; }

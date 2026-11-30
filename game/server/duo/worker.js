@@ -57,7 +57,8 @@ function dispatch(a, key) {
       if (!keys.length) rooms.delete(code);
       return reply(200, { left: true });
     }
-    if (!['create', 'join', 'view'].includes(a.type)) match.edit(seat, a, Date.now());
+    if (a.type === 'fillBots') match.fillBots(seat, Date.now());
+    else if (!['create', 'join', 'view'].includes(a.type)) match.edit(seat, a, Date.now());
     const data = { code, ...match.view(seat) };
     if (['create', 'join'].includes(a.type)) {
       data.catalog = {
@@ -65,6 +66,7 @@ function dispatch(a, key) {
           const bond = match.inv.bond(id, match.plan.overrides);
           return [id, { name: bond.name, desc: bond.desc, thresholds: bond.thresholds }];
         })),
+        pen: match.plan.pen,
         tiles: match.base.maps[0],
         bands: match.bands.map((id) => ({ id, name: match.gd.band(id).name, hp: match.gd.startLp(id) })),
         ops: match.ops.map((id) => ({ id, name: match.raw.chess[id].name, tier: match.gd.tierOf(id) })),

@@ -20,7 +20,7 @@ let state,
   direction = 'RIGHT',
   message = '',
   pending = false;
-const seatName = (i) => (teamOf(i) === 0 ? 'A' : 'B') + ((i % 2) + 1);
+const seatName = (i) => (teamOf(i) === 0 ? 'A' : 'B') + ((i % 2) + 1) + (state?.bots?.[i] ? ' · AI' : '');
 const phaseName = () =>
   ({
     waiting: t('等待玩家'),
@@ -181,6 +181,32 @@ function defense() {
     <small>${t('选干员后点击地格，敌人从右侧进入。')}</small>
   </section>`;
 }
+function monsterBoard(picked) {
+  const {bounds, tiles, gates} = catalog.pen;
+  const cells = [];
+  for (let r = bounds.r1; r >= bounds.r0; r--) {
+    for (let c = bounds.c0; c <= bounds.c1; c++) {
+      const index = tiles.findIndex(tile => tile.r === r && tile.c === c);
+      const gate = gates.findIndex(g => g.r === r && g.c === c);
+      if (index < 0) {
+        cells.push(html`<span class="pen-wall">${gate < 0 ? '' : gate === 0 ? t('上门') : t('下门')}</span>`);
+        continue;
+      }
+      const tile = tiles[index], id = state.slots[index];
+      const enemy = picked.find(e => e.id === id);
+      cells.push(html`<button class=${moving && moving === id ? 'chosen' : ''}
+        disabled=${state.ready[state.seat] || (!moving && !id)}
+        title=${[tile.gateIndex === 0 ? t('上门') : t('下门'), r + ',' + c].join(' · ')}
+        onClick=${() => {
+          if (moving && moving !== id) send('position', {id:moving, row:r, col:c});
+          moving = moving ? null : id;
+          paint();
+        }}><b>${tile.delay} s</b>${enemy && html`<span>${enemy.name} × ${state.packs[id]}</span>`}</button>`);
+    }
+  }
+  return html`<div class="formation" aria-label=${t('出怪阵型')}
+    style=${{'--cols':bounds.c1-bounds.c0+1}}>${cells}</div>`;
+}
 function offense() {
   const { used, count: total, traits } = state.formation;
   const picked = catalog.enemies.filter((e) => state.packs[e.id] > 0);
@@ -197,21 +223,8 @@ function offense() {
     <h2>${t('编队战力')} · ${used}/${state.budget}</h2>
     <small>${t('实际出兵')} × ${total} · ${t('编队容量')} ${state.formation.space}/${state.capacity}</small>
     ${shopControls('enemy')}
-    <div class="formation" aria-label=${t('出怪阵型')}>
-      ${[0, 1].map(lane => html`<b>${lane ? t('下路') : t('上路')}</b>
-        ${[0, 1, 2, 3].map(col => {
-          const slot = col * 2 + lane, id = state.slots[slot];
-          const enemy = picked.find(e => e.id === id);
-          return html`<button class=${moving && moving === id ? 'chosen' : ''}
-            disabled=${state.ready[state.seat] || (!moving && !id)}
-            onClick=${() => {
-              if (moving && state.packs[moving] && moving !== id) send('position', {id: moving, slot});
-              moving = moving ? null : id;
-              paint();
-            }}>${slot + 1} · ${enemy ? enemy.name + ' × ' + state.packs[id] : '—'}</button>`;
-        })}`)}
-    </div>
-    <small>${t('点击怪物，再点目标格交换位置。按格号整组出发，同列上路先行。')}</small>
+    ${monsterBoard(picked)}
+    <small>${t('点击怪物，再点目标格换位。格内秒数为整组开始出怪的时间。')}</small>
     <details>
       <summary>${t('羁绊效果')}</summary>
       ${[...visibleTags].map(tag => {
@@ -328,6 +341,7 @@ function room() {
       ? html`<section class="panel">
           <h2>${t('等待玩家')} · ${state.ready.length}/4</h2>
           <p>${state.ready.map((_, i) => html`<span class="seat">${seatName(i)}</span>`)}</p>
+          ${state.seat === 0 && html`<button class="primary" disabled=${pending} onClick=${() => send('fillBots')}>${t('用 AI 补满空位')}</button>`}
           <button onClick=${() => send('leave')}>${t('离开房间')}</button>
         </section>`
       : null}

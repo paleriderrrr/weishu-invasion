@@ -1,6 +1,7 @@
 import { getVersionData as invasionData } from '../data.js';
 import { GameData as InvasionData } from '../match/gamedata.js';
 import { randomBytes } from 'node:crypto';
+import { prepareBot } from './bot.js';
 import { prepareInvasion, formationCost, formationStats, invasionSpawns } from './invasion.js';
 import { createRng } from '../sim/rng.js';
 import { getVersionData } from '../../../game_ops/server/data.js';
@@ -41,21 +42,27 @@ export class DuoMatch {
     this.fields = [];
   }
 
-  join(now) {
+  join(now, bot = false) {
     requireRule(this.players.length < 4, 'FULL');
     const seat = this.players.length;
     this.players.push({
+      bot,
       ready: false,
       bandId: null,
       units: [],
       packs: this.plan.starter ? { [this.plan.starter]: this.plan.groups[this.plan.starter].size } : {},
-      slots: Array.from({ length: MAX_ENEMY_TYPES }, (_, i) => i === 0 ? this.plan.starter ?? null : null),
+      slots: Array.from({ length: this.plan.pen.tiles.length }, (_, i) => i === 0 ? this.plan.starter ?? null : null),
       enemyShop: { level: 1, funds: 0, offers: [], revision: 0 },
       operatorShop: { level: 1, funds: 0 },
       shopRng: createRng(this.shopSeeds.int(0x100000000)),
     });
     if (seat === 3) this.prepare(now);
     return seat;
+  }
+
+  fillBots(seat, now) {
+    requireRule(seat === 0 && this.phase === 'waiting', 'PHASE');
+    while (this.players.length < 4) this.join(now, true);
   }
 
   openingBands() {
@@ -93,6 +100,9 @@ export class DuoMatch {
       this.rollEnemies(p);
     }
     this.fields = [];
+    for (const [seat, p] of this.players.entries()) {
+      if (p.bot && this.hp[seat]) prepareBot(this, seat, now);
+    }
   }
 
   // Retain a current-tier offer and, when possible, one playable new species.
@@ -149,8 +159,8 @@ export class DuoMatch {
       this.hp = this.openingBands().map((id) => this.gd.startLp(id));
     } else if (action.type === 'position') {
       const from = p.slots.indexOf(action.id);
-      const to = action.slot;
-      requireRule(typeof action.id === 'string' && from >= 0 && Number.isInteger(to) && to >= 0 && to < MAX_ENEMY_TYPES, 'PACK');
+      const to = this.plan.pen.tiles.findIndex(tile => tile.r === action.row && tile.c === action.col);
+      requireRule(typeof action.id === 'string' && from >= 0 && to >= 0, 'PACK');
       [p.slots[from], p.slots[to]] = [p.slots[to], p.slots[from]];
     } else if (action.type === 'replace') {
       const { id, out, count } = action;
@@ -329,6 +339,7 @@ export class DuoMatch {
       maxRounds: this.gd.lastRound,
       deployCap: this.gd.deployCap,
       deadline: this.deadline,
+      bots: this.players.map(v => v.bot),
       ready: this.players.map((v) => v.ready),
       seat,
       units: p.units,
