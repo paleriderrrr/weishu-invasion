@@ -82,6 +82,18 @@ test('operator briefing uses the original loadout validation and setup reroll', 
   assert.equal(m.ops.phase, 'INFO_CHECK');
 });
 
+test('the last joining seat enters the native match with its saved operator ownership', t => {
+  const m = new DuoMatch(raw, 4);
+  t.after(() => m.dispose());
+  for (let i = 0; i < 3; i++) m.join(0);
+  const id = 'chess_char_3_02_a';
+  m.join(0, false, { 'room.ownership': { notOwned: [id] } });
+  assert.deepEqual(m.ops.order[3].standIns, [id]);
+  assert.deepEqual(m.ops.order[0].standIns, []);
+  assert.deepEqual(m.enemy.order[3].standIns, []);
+  assert.equal(m.ops.phase, 'INFO_CHECK');
+});
+
 test('native opening, band life and independent shops with an empty monster board for every human', t => {
   const m = room(t);
   assert.ok(m.ops instanceof Match);

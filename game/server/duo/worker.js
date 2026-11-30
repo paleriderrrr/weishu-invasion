@@ -47,7 +47,7 @@ function dispatch(a, key) {
   let seat = keys.indexOf(key);
   try {
     if (seat < 0 && ['create', 'join'].includes(a.type)) {
-      seat = match.join(Date.now());
+      seat = match.join(Date.now(), false, a.profile);
       keys.push(key);
     }
     if (seat < 0) return reply(403, { error: 'SEAT' });

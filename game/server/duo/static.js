@@ -5,9 +5,30 @@ import { createStaticHandler } from '../http/static.js';
 import { LOBBY_DEFAULT_VERSION, versionById } from '../../shared/versions.js';
 
 const handlers = new Map();
+let operatorVersions;
+async function getOperatorVersions() {
+  if (!operatorVersions) operatorVersions = (async () => {
+    const [{ createVersionSets }, { computeVanillaContent }, { DATA_SHIM_JS }] = await Promise.all([
+      import('../../../game_ops/server/versions.js'), import('../../../game_ops/server/plugins/identity.js'),
+      import('../../../game_ops/server/http/static.js'),
+    ]);
+    const root = fileURLToPath(new URL('../../../game_ops/', import.meta.url));
+    const dataDir = path.join(root, 'data');
+    const vanilla = computeVanillaContent({ simDir: path.join(root, 'server/sim'), sharedDir: path.join(root, 'shared'),
+      dataDir, shim: DATA_SHIM_JS, log: console });
+    return createVersionSets({ enabled: [LOBBY_DEFAULT_VERSION], defaultId: LOBBY_DEFAULT_VERSION, dataDir, vanilla });
+  })().catch(error => { operatorVersions = null; throw error; });
+  return operatorVersions;
+}
 
 // Keep public/js and shared as siblings, as they are in each original client.
 export async function serveDuoNative(req, res, rawPath, query) {
+  if (rawPath === '/duo/native/operator/content') {
+    const versions = await getOperatorVersions();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify(versions.content(LOBBY_DEFAULT_VERSION)));
+    return true;
+  }
   const screen = /^\/duo\/(monster|operator)-screen$/.exec(rawPath);
   if (screen) {
     const side = screen[1];
@@ -27,7 +48,7 @@ export async function serveDuoNative(req, res, rawPath, query) {
     res.end(req.method === 'HEAD' ? undefined : code);
     return true;
   }
-  const match = /^\/duo\/native\/(operator|monster)\/(public\/(?:js|vendor|assets|css|fonts)|shared|data|sim)\/(.+)$/.exec(rawPath);
+  const match = /^\/duo\/native\/(operator|monster)\/(public\/(?:js|vendor|assets|css|fonts)|shared|data|sim|cs)\/(.+)$/.exec(rawPath);
   if (!match) return false;
   const [, side, directory, file] = match;
   if (!handlers.has(side)) {
@@ -36,7 +57,9 @@ export async function serveDuoNative(req, res, rawPath, query) {
     handlers.set(side, createStaticHandler({
       publicDir: path.join(root, 'public'), sharedDir: path.join(root, 'shared'), dataDir,
       simDir: path.join(root, 'server/sim'), packsDir: path.join(root, 'packs'),
-      versions: { servedDirs: () => [path.join(dataDir, versionById(LOBBY_DEFAULT_VERSION).dir)], file: () => null, dataFile: () => null },
+      versions: side === 'operator' ? await getOperatorVersions() : {
+        servedDirs: () => [path.join(dataDir, versionById(LOBBY_DEFAULT_VERSION).dir)], file: () => null, dataFile: () => null,
+      },
     }));
   }
   await handlers.get(side)(req, res, '/' + directory.replace(/^public\//, '') + '/' + file, query);

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { getVersionData as invasionData } from '../data.js';
 import { getVersionData } from '../../../game_ops/server/data.js';
 import { VirtualScheduler } from '../../../game_ops/server/match/scheduler.js';
+import { KITTED_CHARS } from '../../../game_ops/server/sim/content/kits/index.js';
 import { LOBBY_DEFAULT_VERSION as version, versionById } from '../../shared/versions.js';
 import { EnemyMarket } from './enemies.js';
 import { operatorRoom } from './operatorRoom.js';
@@ -17,16 +18,18 @@ export class DuoMatch {
     this.raw = raw;
     this.seed = seed;
     this.players = [];
+    this.profiles = new WeakMap();
     this.frames = [];
   }
 
   get phase() { return this.ops ? phaseName(this.ops.phase) : 'waiting'; }
 
-  join(now, bot = false) {
+  join(now, bot = false, profile) {
     check(!this.ops && this.players.length < 4, 'FULL');
     const seat = this.players.length;
     this.players.push({ seat, playerId: idOf(seat), name: (seat < 2 ? 'A' : 'B') + (seat % 2 + 1),
       isBot: bot, connected: true });
+    if (profile && !bot) this.profiles.set(this.players[seat], profile);
     if (seat === 3) this.start(now);
     return seat;
   }
@@ -41,12 +44,15 @@ export class DuoMatch {
     this.frames = this.players.map(() => ({ seq: 0, recent: [], field: null, snap: null, revision: 0 }));
     const options = { mode: 'coop', modeId: 'mode_multi_normal', difficulty: 'NORMAL', seed: this.seed, version,
       scheduler: this.sched, seats: this.players, clientCombat: false, onEnd() {}, broadcast() {}, send() { return true; } };
+    const enemySeats = this.players.map(seat => ({ ...seat }));
+    const operatorLobby = operatorRoom(this.raw, version, this.players, this.profiles);
     this.ops = new OperatorMatch({ ...options, data: this.raw,
       send: (id, msg) => this.capture(this.players.findIndex(p => p.playerId === id), msg),
       broadcast: msg => { for (const p of this.players) if (!p.isBot) this.capture(p.seat, msg); } });
-    this.enemy = new EnemyMarket({ ...options, data: invasionData(version) }, this.ops);
+    this.enemy = new EnemyMarket({ ...options, seats: enemySeats, data: invasionData(version) }, this.ops);
     this.ops.enemies = this.enemy;
-    this.operatorIntent = operatorRoom(this.ops, this.players);
+    operatorLobby.room.match = this.ops;
+    this.operatorIntent = operatorLobby.handle;
     // The upstream operator service normally polls the separate 4v4 process for its preview.
     this.ops._previewPollAt = Infinity;
     this.ops.start();
@@ -90,7 +96,7 @@ export class DuoMatch {
     stream.revision++;
   }
 
-  catalog() { return { versionDir: versionById(version).dir }; }
+  catalog() { return { versionDir: versionById(version).dir, diyKitted: KITTED_CHARS }; }
 
   view(seat, cursor) {
     const m = this.ops;

@@ -52,10 +52,12 @@ async function request(type, extra, round) {
   pending = true;
   try {
     errorCode = '';
+    const profile = type === 'create' || type === 'join'
+      ? await (await import('./operatorProfile.js')).operatorProfile() : undefined;
     const response = await fetch('/duo/api', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Duo-Seat': key },
-      body: JSON.stringify({ type, code, round, cursor: state?.operator?.cursor, ...extra }),
+      body: JSON.stringify({ type, code, round, cursor: state?.operator?.cursor, profile, ...extra }),
       signal: AbortSignal.timeout(7000),
     });
     const result = await response.json();
