@@ -250,7 +250,7 @@ test('monster promotions inherit the operator reward policy and keep unclaimed o
   assert.equal(m.view(0).monster.shop.rewardOffer.queued, 0);
 });
 
-test('first round can deploy a Pathfinder Sniper group above the former power limit', t => {
+test('first round can field two Pathfinder Sniper groups above the former capacity', t => {
   const m = room(t), e = m.enemy;
   // The sniper group used to cost 322 against a first-round limit of 162.
   const id = 'enemy_1213_mtrsnp';
@@ -259,9 +259,25 @@ test('first round can deploy a Pathfinder Sniper group above the former power li
   deploy(m, 0, e.plan.pen.tiles[0]);
   assert.equal(e.preview(0)[0].count, 2);
   buy(m, 0, 1);
-  // Two groups still require six capacity, above the four available in round one.
-  assert.throws(() => deploy(m, 0, e.plan.pen.tiles[1]), /CAPACITY/);
-  assert.equal(e.preview(0).length, 1);
+  deploy(m, 0, e.plan.pen.tiles[1]);
+  assert.deepEqual(e.preview(0).map(g => g.count), [2, 2]);
+});
+
+test('monster deployment counts cards and caps the board at eight even after a shop upgrade', t => {
+  const m = room(t), e = m.enemy, p = e.order[0], tiles = e.plan.pen.tiles;
+  p.funds = 30;
+  act(m, 0, 'monster', 'g.levelUp');
+  assert.equal(m.view(0).monster.deployCap, 8);
+  const cards = Object.values(e.plan.cards).slice(0, 9);
+  for (const [i, card] of cards.entries()) {
+    p.acquireChess(card.chessId);
+    if (i < 8) deploy(m, 0, tiles[i]);
+  }
+  assert.throws(() => deploy(m, 0, tiles[8]), /BOARD_FULL/);
+  const ninth = p.hand.find(Boolean);
+  deploy(m, 0, tiles[0]);
+  assert.equal(p.board.get(tiles[0].r + ',' + tiles[0].c).uid, ninth.uid);
+  assert.equal(m.view(0).monster.deployCount, 8);
 });
 
 test('tiles drive gate and delay, the far group reaches the native simulator at 45 seconds', t => {

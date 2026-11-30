@@ -3,7 +3,6 @@ import { SharedPool } from '../match/pool.js';
 import { boardOrder } from '../match/board.js';
 import { enemyKeyOfChess } from '../match/monsterWave.js';
 import { prepareInvasion, groupWave } from './invasion.js';
-import { MAX_ENEMY_TYPES } from '../../shared/duo.js';
 
 // Keep the original invasion shop, finite pool, inventory, rewards and elite merge.
 export class EnemyMarket extends Match {
@@ -72,24 +71,6 @@ export class EnemyMarket extends Match {
     });
   }
 
-  permitsMove(p, uid, to) {
-    if (to?.area !== 'board' && to?.area !== 'hand') return true;
-    const from = p.find(uid);
-    if (!from || from.piece.kind !== 'chess') return true;
-    const dest = to.area === 'board' ? p.board.get(to.row + ',' + to.col) : p.hand[to.idx];
-    const projected = [...p.board.values()].filter(v => v.kind === 'chess' && v !== from.piece && v !== dest);
-    if (to.area === 'board') projected.push(from.piece);
-    if (from.area === 'board' && dest?.kind === 'chess' && dest !== from.piece) projected.push(dest);
-    let space = 0;
-    for (const piece of projected) {
-      const group = this.group(piece);
-      if (!group) return false;
-      space += group.original;
-    }
-    const limits = this.plan.rounds[this.round];
-    return projected.length <= MAX_ENEMY_TYPES && space <= limits.capacity;
-  }
-
   buyForBot(seat) {
     const p = this.order[seat];
     const available = this.plan.pen.tiles.filter(tile => !p.board.has(tile.r + ',' + tile.c));
@@ -97,7 +78,7 @@ export class EnemyMarket extends Match {
       for (const piece of [...p.hand]) {
         if (!piece || piece.kind !== 'chess' || !available.length) continue;
         const tile = available[0], to = { area: 'board', row: tile.r, col: tile.c };
-        if (this.permitsMove(p, piece.uid, to) && p.move(piece.uid, to, 'LEFT').ok) available.shift();
+        if (p.move(piece.uid, to, 'LEFT').ok) available.shift();
       }
     };
     deploy();

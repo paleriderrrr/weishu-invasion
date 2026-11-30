@@ -29,6 +29,7 @@ export class PlayerBasics {
   get botControlled() { return this.isBot || this.left || this.autoplay || (!!this.m.opts?.duel && !this.connected); }
 
   get deployCap() {
+    if (this.m.opts?.fixedDeployCap != null) return this.m.opts.fixedDeployCap;
     // 4v4 怪物阵营：部署位 8 起步，商店每升 1 级 +2（干员方仍是固定 8）
     const grow = this.gd.config && this.gd.config.monsterOnly === true
       ? 2 * Math.max(0, ((this.shop && this.shop.level) || 1) - 1) : 0;

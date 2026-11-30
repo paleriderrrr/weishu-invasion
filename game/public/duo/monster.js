@@ -1,5 +1,4 @@
 import { loadNativeData } from './nativeData.js';
-import { GroupPortraits } from './groupPortraits.js';
 // Mount the invasion client's original GameScreen. All its HUD, shop and pointer input live in that client.
 import { render, h, Fragment } from '/vendor/preact.module.js';
 import { GameScreen } from '/duo/native/monster/public/js/screens/game.js';
@@ -40,7 +39,8 @@ async function start() {
     store.set({ me: { playerId: priv.playerId, name: pub.players[state.seat].name },
       room: { code: state.code, inMatch: true, mode: 'coop', version: pub.version, seats: pub.players },
       session: { entered: true }, connection: { status: 'online', everOnline: true },
-      match: { public: { ...pub, stageId: state.monsterStage, disabledBonds: state.monsterDisabled }, private: state.monster, field: null, result: null } });
+      match: { public: { ...pub, stageId: state.monsterStage, disabledBonds: state.monsterDisabled },
+        private: { ...state.monster, showGroupFigures: true }, field: null, result: null } });
   }
   net.request = async (intent, fields = {}) => {
     if (intent === 'g.watch' || intent === 'g.unitStats') return {};
@@ -60,7 +60,6 @@ async function start() {
   host.addEventListener('duo-update', sync);
   window.addEventListener('pagehide', () => host.removeEventListener('duo-update', sync), {once: true});
   document.getElementById('boot')?.remove();
-  render(h(Fragment, {}, h('link', { rel: 'stylesheet', href: '/duo/groupPortraits.css' }),
-    h(GameScreen), h(GroupPortraits), h(ToastHost), h(UiHosts)), document.getElementById('app'));
+  render(h(Fragment, {}, h(GameScreen), h(ToastHost), h(UiHosts)), document.getElementById('app'));
 }
 start().catch(error => { document.getElementById('boot-err').textContent = error.message; console.error(error); });

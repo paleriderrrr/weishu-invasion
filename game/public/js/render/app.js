@@ -167,6 +167,7 @@ import { ensurePixi } from './app/pixi.js';
 import { advanceEffectClock } from './app/playback.js';
 import { createWindUpLookahead } from './app/windup.js';
 import { pieceDirOf, pickUnitOf } from './app/pick.js';
+import { GroupFigures } from './app/groupFigures.js';
 import { CAMERA_MS, BOARD3D_STABLE_MS, BOARD3D_RETRY_MS, PEN_CAMERA_MS, RANGE_GROUPS, LEADER_HIT_STYLE, DRAG_HOLD_TILES, CHAIN_KINDS, DROP_PENDING_MS, DEPLOY_REPLAY_MS } from './app/tune.js';
 import { boardPreference, switchableBox, bandFor, fieldRows, boardArea, viewKind, restView, flightView, fieldStage, INVASION_PREP_RECT, invasionPrepCamera } from './app/view.js';
 import { renderInfo, FORCED_EXIT, showsDeathFx } from './app/info.js';
@@ -272,6 +273,7 @@ export async function createFieldView(host, options = {}) {
     vfxGround: new P.Container(), vfxOver: new P.Container(),
   };
   layers.units.sortableChildren = true;
+  const groupFigures = new GroupFigures(P, app.renderer, layers.units);
   world.addChild(layers.ground, layers.anim, layers.overlay, layers.shadow, layers.groundFx, layers.vfxGround, layers.fxNormal, layers.units, layers.fxAdd, layers.vfxOver, layers.bars, layers.text);
   stage.addChild(backdrop, world, layers.screen);
 
@@ -816,6 +818,7 @@ export async function createFieldView(host, options = {}) {
     const v = views.get(key);
     if (!v) return;
     views.delete(key);
+    groupFigures.remove(v);
     if (hoverUnit === v) hoverUnit = null;
     try { v.destroy(); } catch (err) { console.warn('[render] view destroy', err); }
   }
@@ -912,6 +915,7 @@ export async function createFieldView(host, options = {}) {
       });
     };
     const src = ps && typeof ps === 'object' ? ps : {};
+    const groupCounts = src.showGroupFigures ? new Map(src.invasionWave?.map(group => [group.uid, group.count])) : null;
     standInList = Array.isArray(src.standIns) ? src.standIns.filter((x) => typeof x === 'string') : [];
     diyPicks = src.diy && typeof src.diy === 'object' ? src.diy : {};
     ownPen = Array.isArray(src.nextEnemies) ? src.nextEnemies : null;
@@ -994,6 +998,8 @@ export async function createFieldView(host, options = {}) {
         if (was && e.area === 'board' && (was.area !== 'board' || was.row !== e.row || was.col !== e.col) && !(dragState && dragState.key === key)) landPiece(v, 'board');
       }
       v._home = w;
+      v.groupCount = e.area === 'board' ? groupCounts?.get(e.uid) || 0 : 0;
+      if (v.groupCount < 2) groupFigures.remove(v);
       v.dimmed = false;
       if (info.kind === 'item' && v.setIcon) v.setIcon(info.icon); // an icon the manifest named late (onAssets)
       if (v.setCount) v.setCount(e.piece.kind === 'token' ? e.piece.count : 0);
@@ -2230,6 +2236,12 @@ export async function createFieldView(host, options = {}) {
           if (tw.t >= 1) v._tween = null;
         }
         v.update(dt, cam, clock);
+        if (v.groupCount >= 2) {
+          if (mode === 'prep' && camKind === 'prep' && !v._tween && !lastPrep?.ps?.ready
+            && dragState?.view !== v && !held.has(v.uid) && !marchState?.departures.has(v.uid)) {
+            groupFigures.update(v, v.groupCount, cam);
+          } else groupFigures.hide(v);
+        }
         if (v.remove) { dropView(key); if (mode === 'battle') gone.add(key); }
       }
       if (boardPreview && mode === 'battle') syncPreviewVisibility();
@@ -2397,17 +2409,6 @@ export async function createFieldView(host, options = {}) {
      */
     marchIntoGates,
     marchReset,
-    /** Swap the resting model for the 2v2 group portraits. Tile picking and drag still use this piece. */
-    hidePrepModelForPortrait(uid, tile) {
-      const v = views.get('p:' + uid);
-      if (!v?.body) return false;
-      const projected = tile && prepXf.toDisp(tile.row, tile.col);
-      const show = !!projected && mode === 'prep' && camKind === 'prep' && !lastPrep?.ps?.ready
-        && dragState?.uid !== uid && !held.has(uid) && !v._tween
-        && Math.round(v.x) === projected.col && Math.round(v.y) === projected.row;
-      v.root.renderable = v.hud.renderable = v.shadow.renderable = !show;
-      return show;
-    },
     tileScreen(row, col) {
       if (destroyed || !Number.isInteger(row) || !Number.isInteger(col)) return null;
       const d = mode === 'prep' ? prepXf.toDisp(row, col) : { row, col };
@@ -2525,7 +2526,7 @@ export async function createFieldView(host, options = {}) {
     /** Dev hooks (demo / tests). */
     debug: {
       app, get cam() { return cam; }, get board3d() { return board3d; }, tiles, views, penViews, get leader() { return leader; }, interp, fx, ofx, wiring, ctx, drag, get camKind() { return viewKind(camKind, camOpts); },
-      promotions, landings, get replaying() { return !!replayTimer; },
+      promotions, landings, groupFigures, get replaying() { return !!replayTimer; },
       // picking (render/pick.js) at canvas px: the prep piece / battle view / pen view there, the ground tile under it
       pick: { pieceAt, mapCharAt, battleUnitAt, penUnitAt, groundTile },
     },

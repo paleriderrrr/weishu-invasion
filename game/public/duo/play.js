@@ -74,7 +74,7 @@ async function request(type, extra, round) {
         SHOP_LEVEL: t('本部等级不足或已变更'),
         SHOP_STALE: t('请从当前候选敌人中选择'),
         SHOP_FUNDS: t('整备资金不足'),
-        CAPACITY: t('超出编队容量'),
+        BOARD_FULL: t('已达到部署上限'),
         PHASE: t('当前阶段无法操作'),
       };
       throw new Error(errors[result.error] || t('操作失败'));

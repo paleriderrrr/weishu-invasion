@@ -4,6 +4,7 @@ import { getVersionData } from '../../../game_ops/server/data.js';
 import { VirtualScheduler } from '../../../game_ops/server/match/scheduler.js';
 import { KITTED_CHARS } from '../../../game_ops/server/sim/content/kits/index.js';
 import { LOBBY_DEFAULT_VERSION as version, versionById } from '../../shared/versions.js';
+import { MAX_ENEMY_GROUPS } from '../../shared/duo.js';
 import { EnemyMarket } from './enemies.js';
 import { operatorRoom } from './operatorRoom.js';
 import { OperatorMatch } from './operators.js';
@@ -49,7 +50,8 @@ export class DuoMatch {
     this.ops = new OperatorMatch({ ...options, data: this.raw,
       send: (id, msg) => this.capture(this.players.findIndex(p => p.playerId === id), msg),
       broadcast: msg => { for (const p of this.players) if (!p.isBot) this.capture(p.seat, msg); } });
-    this.enemy = new EnemyMarket({ ...options, seats: enemySeats, data: invasionData(version) }, this.ops);
+    this.enemy = new EnemyMarket({ ...options, seats: enemySeats, fixedDeployCap: MAX_ENEMY_GROUPS,
+      data: invasionData(version) }, this.ops);
     this.ops.enemies = this.enemy;
     operatorLobby.room.match = this.ops;
     this.operatorIntent = operatorLobby.handle;
@@ -90,7 +92,6 @@ export class DuoMatch {
     if (msg.t === 'g.buy') {
       check(a.revision === stream.revision && p.shop.slots[msg.slot]?.id === a.id && !p.shop.slots[msg.slot]?.sold, 'SHOP_STALE');
     }
-    if (msg.t === 'g.move') check(this.enemy.permitsMove(p, msg.uid, msg.to), 'CAPACITY');
     const result = this.enemy.handle(idOf(seat), msg);
     check(result?.ok, result?.error || 'ACTION');
     stream.revision++;
@@ -118,7 +119,7 @@ export class DuoMatch {
       const p = this.enemy.order[seat], view = p.privateView();
       view.shop.slots = view.shop.slots.map(s => s?.sold ? null : s);
       monster = { ...view, revision: f.revision, ready: op.ready, alive: op.alive, lp: op.lp,
-        deployCap: Math.min(8, view.deployCap), canReady: priv.canReady && p.tempEmpty, invasionWave: this.enemy.preview(seat) };
+        canReady: priv.canReady && p.tempEmpty, invasionWave: this.enemy.preview(seat) };
     }
     return { ...common, round: m.round, maxRounds: m.gd.lastRound, hp, teamHp, opponentSeat: m.rivals()[seat],
       deadline: m.deadline, operator, monster, monsterStage: this.enemy.stageId, monsterBonds: this.enemy.gd.invasionBondView, monsterDisabled: [...this.enemy.disabledBonds] };
