@@ -24,6 +24,7 @@ export class EnemyMarket extends Match {
     };
     this.gd.chessPrice = id => operators.gd.chessPrice(counterpart(id));
     this.gd.sellPrice = id => operators.gd.sellPrice(counterpart(id));
+    this.gd.rewardOffer = () => operators.gd.rewardOffer();
     this.gd.mergeCount = () => 3;
     this.phase = 'PREP';
   }

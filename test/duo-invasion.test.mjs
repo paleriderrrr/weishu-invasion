@@ -188,6 +188,57 @@ test('third paid copy merges across hand and board and the real defender fields 
   assert.ok(battle.enemies[0].maxHp > before.stats.maxHp || battle.enemies[0].base.atk > before.stats.atk);
 });
 
+test('monster promotion shows three distinct higher-tier candidates and one free pick', t => {
+  const m = room(t), card = affordable(m);
+  stock(m, 0, card);
+  buy(m, 0, 0);
+  buy(m, 0, 1);
+  assert.equal(m.view(0).monster.shop.rewardOffer, null);
+  buy(m, 0, 2);
+  const { shop, funds } = m.view(0).monster;
+  const offer = shop.rewardOffer;
+  assert.equal(offer.source, 'merge');
+  assert.equal(offer.tier, 2);
+  assert.equal(offer.slots.length, 3);
+  assert.equal(new Set(offer.slots.map(s => s.id)).size, 3);
+  for (const slot of offer.slots) {
+    assert.equal(slot.kind, 'chess');
+    assert.equal(slot.price, 0);
+    assert.equal(m.enemy.gd.tierOf(slot.id), 2);
+    assert.ok(m.enemy.pool.entries.has(slot.id));
+  }
+  assert.equal(m.view(0).operator.priv.shop.rewardOffer, null);
+  assert.equal(m.view(1).monster.shop.rewardOffer, null);
+  act(m, 0, 'monster', 'g.reward', { idx: 1 });
+  const view = m.view(0).monster;
+  assert.equal(view.shop.rewardOffer, null);
+  assert.deepEqual(view.shop.slots, shop.slots);
+  assert.equal(view.funds, funds);
+  assert.ok(view.hand.some(p => p?.id === offer.slots[1].id));
+  assert.throws(() => act(m, 0, 'monster', 'g.reward', { idx: 1 }), /BAD_TARGET/);
+});
+
+test('monster promotions inherit the operator reward policy and keep unclaimed offers in order', t => {
+  const m = room(t), card = affordable(m);
+  m.ops.gd.economy = { ...m.ops.gd.economy, rewardOffer: { count: 2, tierOffset: 2, maxTier: 4, price: 0 } };
+  m.enemy.order[0].funds = 30;
+  act(m, 0, 'monster', 'g.levelUp');
+  assert.equal(m.view(0).operator.priv.shop.level, 1);
+  for (let i = 0; i < 2; i++) {
+    stock(m, 0, card);
+    for (let slot = 0; slot < 3; slot++) buy(m, 0, slot);
+  }
+  const { rewardOffer } = m.view(0).monster.shop;
+  assert.equal(rewardOffer.tier, 4);
+  assert.equal(rewardOffer.slots.length, 2);
+  assert.equal(rewardOffer.queued, 1);
+  for (const p of m.ops.order) act(m, p.seat, 'operator', 'g.ready', { ready: true });
+  until(m, () => m.phase === 'prep' && m.ops.round === 2);
+  assert.deepEqual(m.view(0).monster.shop.rewardOffer, rewardOffer);
+  act(m, 0, 'monster', 'g.reward', { idx: 0 });
+  assert.equal(m.view(0).monster.shop.rewardOffer.queued, 0);
+});
+
 test('tiles drive gate and delay, the far group reaches the native simulator at 45 seconds', t => {
   const m = room(t), e = m.enemy, card = affordable(m);
   stock(m, 2, card);

@@ -951,7 +951,7 @@ Any `choice:` handler whose EffectRef reuses its own key must guard like this (o
   the expandable temp queue; all returned equipment is retained); summons of
   consumed copies are removed; a reward offer of 3
   **different** free chess of tier min(level+1, 6) (copy-weighted from the shared pool, already-drawn ones excluded; a
-  short tier tops up from the tier below — user playtest #6 item 19; pick 1, expires at prep end; queued when several
+  short tier tops up from the tier below — user playtest #6 item 19; pick 1, can be carried across rounds; queued when several
   merges or special refreshes happen — `shop.rewardOffer.queued` counts the ones behind the shown offer). The same rule holds for every way a merge completes — buy, reward pick, effect / band / choice grants
   (`acquireChess`), transformations — and in every phase: a merge completed after the prep (SETTLE / Final Assault
   effects such as 突变细胞) keeps its offer for the next prep; its elite takes the deployed copy's tile at once, or goes to
@@ -1462,3 +1462,5 @@ multiple owners carry no inferred strategy progress. See [0.3.4 §37.13](history
 干员侧直接加载发行包中 `game_ops` 的原版客户端，对局交给原版 `Match`。开局策略决定生命值，招募、升本、合成、调配和部署沿用原版规则。切换到怪物侧时，干员页面保留当前操作状态。
 
 从原版大厅选择「双人协防对抗」。同一席位可以切换「干员部署」和「出怪阵型」。怪物侧直接使用侵略阵营的原版操作页面。怪物侧空场开局，每次按同阶干员的售价购入一组。购买后的空槽在主动刷新或下回合补货。三枚同种普通怪物自动合成一枚精英，按精英属性出战。原版出怪预览列出每组的红门、时间和数量。首防和协防都在干员战场播放。
+
+2V2 怪物晋升读取同局干员侧的晋升奖励配置。候选从怪物卡池抽取，以怪物本部等级决定阶级，并沿用原版的奖励排队、暂缓和领取流程。
