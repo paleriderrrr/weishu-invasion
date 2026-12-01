@@ -7,8 +7,11 @@ export function duoRouter() {
     const reply = (status, data) => sendJson(req, res, status, data);
     if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json')
       return reply(400, { error: 'REQUEST' });
-    if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
-      return reply(403, { error: 'REQUEST' });
+    if (req.headers.origin) {
+      const origin = URL.canParse(req.headers.origin) ? new URL(req.headers.origin) : null;
+      if (!origin || !['http:', 'https:'].includes(origin.protocol) || origin.host !== req.headers.host)
+        return reply(403, { error: 'REQUEST' });
+    }
     let body = '';
     for await (const chunk of req) {
       body += chunk;

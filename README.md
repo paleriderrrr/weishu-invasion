@@ -15,6 +15,8 @@ npm run duo
 
 [2V2 规则](game/docs/DUO.md) · [逐轮原版出怪表](game/docs/DUO-WAVES.md) · [侵略版 v1.2.0 发行包](https://github.com/lanxi-whale/weishu-invasion/releases/tag/v1.2.0)
 
+房主从局域网地址建房后可点击「复制链接」，好友用浏览器打开即可参加。[直连开服说明](direct/README.md)
+
 
 > ▶ **试玩视频（4v4 v1.0.0 联机测试）**：<https://www.bilibili.com/video/BV1zT1tz3Enr>
 

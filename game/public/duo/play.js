@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef, useLayoutEffect } from '../vendor/hooks.module.js';
 import { Button, Modal, html } from '../js/ui/components.js';
 import { GIcon } from '../js/ui/gameComponents.js';
+import { copyText } from '../js/ui/clipboard.js';
 import { t } from '../../shared/i18n.js';
 import { DEFAULT_FORMAT, seatLabel } from '../../shared/duo.js';
 
 let refresh;
 let side = 'operator';
-const steamMode = new URLSearchParams(location.search).get('steam') === '1';
 const paint = () => refresh?.(v => v + 1);
 let key, code, typed = '';
+let manualInvite = '';
 function restore() {
   key = sessionStorage.getItem('duo.key');
   if (!key) {
@@ -39,9 +40,24 @@ function forget() {
   code = '';
   state = null;
   catalog = null;
+  manualInvite = '';
   sessionStorage.removeItem('duo.room');
+  const url = new URL(location.href);
+  if (url.searchParams.has('room')) {
+    url.searchParams.delete('room');
+    history.replaceState(history.state, '', url);
+  }
   paint();
 }
+async function copyInvite() {
+  const url = new URL('/duo/', location.href);
+  url.searchParams.set('room', code);
+  const copied = await copyText(url.href);
+  manualInvite = copied ? '' : url.href;
+  message = copied ? t('已复制邀请链接') : t('复制失败，请手动复制');
+  paint();
+}
+
 let requests = Promise.resolve();
 let queued = 0;
 function send(type, extra = {}) {
@@ -50,6 +66,9 @@ function send(type, extra = {}) {
   queued++;
   requests = requests.then(() => request(type, extra, round)).finally(() => queued--);
   return requests;
+}
+function leaveRoom() {
+  return state?.phase === 'waiting' ? send('leave') : send('operator', { intent: 'g.leave' });
 }
 async function request(type, extra, round) {
   pending = true;
@@ -111,14 +130,14 @@ function enter(format, setFormat) {
     </div>
     <div class="controls">
       <button class="primary" disabled=${pending} onClick=${() => send('create', { format })}>${t('创建房间')}</button>
-      ${!steamMode && html`<input
+      <input
         aria-label=${t('房间码')}
         maxlength="6"
         placeholder=${t('房间码')}
         value=${typed}
         onInput=${(e) => (typed = e.target.value.trim().toUpperCase())}
       />
-      <button onClick=${() => send('join', { code: typed.toUpperCase() })}>${t('加入房间')}</button>`}
+      <button onClick=${() => send('join', { code: typed.toUpperCase() })}>${t('加入房间')}</button>
     </div>
   </section>`;
 }
@@ -139,10 +158,13 @@ function room(prep) {
   return html`${state.phase === 'waiting'
       ? html`<section class="panel">
           <h2>${formatName(state.format)} · ${state.ready.length}/${state.seatCount}</h2>
-          <p><b>${steamMode ? 'Steam' : t('房间码') + ' ' + code}</b> · ${seatName(state.seat)}</p>
+          <p><b>${t('房间码')} ${code}</b> · ${seatName(state.seat)}</p>
           <p>${state.ready.map((_, i) => html`<span class="seat">${seatName(i)}</span>`)}</p>
           ${state.seat === 0 && html`<button class="primary" disabled=${pending} onClick=${() => send('fillBots')}>${t('用 AI 补满空位')}</button>`}
-          <button onClick=${() => send('leave')}>${t('离开房间')}</button>
+            <${Button} icon="link" onClick=${copyInvite}>${t('复制链接')}<//>
+          <button onClick=${leaveRoom}>${t('离开房间')}</button>
+          ${manualInvite && html`<input readOnly aria-label=${t('复制链接')} value=${manualInvite}
+            onFocus=${(event) => event.target.select()} />`}
         </section>`
       : null}
     ${state.operator && html`<${CampScreen} key="operator" camp="operator" hidden=${prep && side === 'monster'} />`}
@@ -159,21 +181,7 @@ export function DuoScreen() {
     const timer = setInterval(() => {
       if (state && state.phase !== 'over') send('view');
     }, 400);
-    let checking = false;
-    async function checkSteamJoin() {
-      if (state || pending || queued || checking) return;
-      checking = true;
-      try {
-        const reply = await fetch('/steam/session', { signal: AbortSignal.timeout(2000) });
-        if (!reply.ok) return;
-        const steam = await reply.json();
-        if (steam.role === 'guest' && steam.room && !state && !queued) await send('join', { code: steam.room });
-      } catch { /* The companion may be starting or shutting down. */ }
-      finally { checking = false; }
-    }
-    const steamTimer = steamMode ? setInterval(checkSteamJoin, 1000) : null;
-    if (steamMode) void checkSteamJoin();
-    return () => { clearInterval(timer); clearInterval(steamTimer); refresh = null; };
+    return () => { clearInterval(timer); refresh = null; };
   }, []);
   const prep = state?.phase === 'prep' && state.hp[state.seat] > 0;
   const closeSettings = () => setSettingsOpen(false);
@@ -200,13 +208,13 @@ export function DuoScreen() {
     <${Modal} open=${settingsOpen} onClose=${closeSettings} title=${t('设置')} class="duo-settings-dialog"
       actions=${html`<${Button} size="sm" variant="secondary" onClick=${closeSettings}>${t('关闭')}<//>`}>
       ${state ? html`<div class="duo-room-info">
-        <div><b>${steamMode ? 'Steam' : t('房间码') + ' ' + code}</b> · ${formatName(state.format)} · ${seatName(state.seat)}</div>
+        <div><b>${t('房间码')} ${code}</b> · ${formatName(state.format)} · ${seatName(state.seat)}</div>
         ${state.phase !== 'waiting' ? html`<div>${phaseName()} · ${t('回合')} ${state.round}/${state.maxRounds}</div>
           <div class="duo-room-score">${state.hp.map((n, i) => html`<span key=${i}>${seatName(i)} ${n}</span>`)}</div>` : null}
       </div>` : null}
       <${Button} size="sm" variant="danger" icon="exit" block=${true} onClick=${async () => {
-        if (steamMode && state && !await send('leave')) return;
-        location.assign(steamMode ? '/duo/?steam=1' : '/');
+        if (state && !await leaveRoom()) return;
+        location.assign('/');
       }}>${t('返回大厅')}<//>
     <//>
   </main>`;
