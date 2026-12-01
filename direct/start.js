@@ -7,7 +7,7 @@ try {
   const remote = process.argv.includes('--local') ? null : await import('./online.js');
   const online = await remote?.supportsOnlineRooms();
   const srv = await startServer({ duoHome: true, studio: false, assetIndex: false, trustProxy: false,
-    ...(online ? { host: '127.0.0.1', port: DUO_LAUNCH_PORT } : {}) });
+    ...(online ? { host: '127.0.0.1', port: Number(process.env.WEISHU_LAUNCH_PORT || DUO_LAUNCH_PORT) } : {}) });
   if (online) await remote.enableOnlineRooms(srv);
   const local = new URL('/duo/', srv.url);
   const network = (srv.host === '::' || srv.host === '0.0.0.0' ? lanUrls(srv.port) : [])
