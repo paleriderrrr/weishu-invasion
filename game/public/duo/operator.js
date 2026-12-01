@@ -6,11 +6,12 @@ import { ResultView } from '/duo/native/operator/public/js/screens/result.js';
 import { loadoutStore } from '/duo/native/operator/public/js/ui/loadoutSync.js';
 import { t } from '/duo/native/operator/shared/i18n.js';
 import { LOBBY_DEFAULT_VERSION as version } from '/duo/native/operator/shared/versions.js';
+import { createLocalCombat } from './operatorCombat.js';
 
 const host = window.frameElement;
 window.__SP_CAMP__ = { camp: 'ops' };
 const nativeRoot = '/duo/native/operator';
-const content = await (await fetch(nativeRoot + '/content')).json();
+const { originalCs, ...content } = await (await fetch(nativeRoot + '/content')).json();
 // Original modules use origin-relative URLs. A duo server also serves the monster
 // edition at this origin, so resolve the operator client's data in its own edition.
 const fetchResource = window.fetch.bind(window);
@@ -29,7 +30,17 @@ let connecting;
 net.connect = () => connecting ??= connectSeat();
 net.attachBrowserHooks = () => {};
 net.retryNow = () => host.duoSeat().send('view');
+const sendNative = net.send.bind(net);
+net.send = (intent, fields) => intent === 'b.progress' || sendNative(intent, fields);
 net.request = async (intent, fields = {}) => {
+  if (intent === 'b.result') {
+    const { state, reportBattle } = host.duoSeat();
+    const battle = state.operator.battle;
+    if (battle?.battleId === fields.battleId && battle.authoritative) {
+      await reportBattle(state.round, { ...fields, lease: battle.lease });
+    }
+    return {};
+  }
   // The room takes ownership and DIY from the joining profile. Loadout stays editable through briefing.
   if (intent === 'room.ownership' || intent === 'room.diy') throw new NetError('ROOM_STARTED');
   if (intent === 'room.loadout' && host.duoSeat().state?.operator.pub.phase !== 'INFO_CHECK') throw new NetError('WRONG_PHASE');
@@ -58,6 +69,7 @@ async function connectSeat() {
   syncKits();
   const offKits = contentSet.subscribe(syncKits);
   store.set({ session: { entered: true }, me: { playerId: me.playerId, name: me.name },
+    content: { ...store.get().content, vanilla: originalCs },
     room: { code: state.code, inMatch: true, mode: 'coop', version, content, hostId: players[0].playerId, seats: players } });
   let cursor, drawReport;
   const snapshots = new Map();
@@ -65,6 +77,7 @@ async function connectSeat() {
     net._emit(msg.t, msg);
     net._emit('*', msg);
   }
+  const localCombat = createLocalCombat(host, emit);
   function snapshot(t, frame) {
     const previous = snapshots.get(t);
     const contents = JSON.stringify(frame);
@@ -94,6 +107,7 @@ async function connectSeat() {
           quiet: true, slot: false, backLabel: t('返回'), onBack: () => host.duoSeat().send('leave') }), drawReport);
       }
     } else snapshot('m.result', op.result);
+    localCombat.sync(op);
     if (cursor === undefined && op.snap) emit(op.snap);
     else if (cursor !== op.cursor) for (const msg of op.events) {
       if (msg.t !== 'm.field' && msg.t !== 'm.result' && msg.t !== 'm.emote') emit(msg);
@@ -103,6 +117,7 @@ async function connectSeat() {
   sync();
   host.addEventListener('duo-update', sync);
   window.addEventListener('pagehide', () => {
+    localCombat.stop();
     offKits();
     host.removeEventListener('duo-update', sync);
   }, { once: true });

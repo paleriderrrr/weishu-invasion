@@ -33,6 +33,8 @@ import { monsterCountBondIds } from './monsterUnits.js';
  * @returns {{ drawn: string[], staticOff: string[], banned: string[], choice?: { groups: string[][], picked: number|null } }}
  */
 export function drawDisabledBonds(gd, rng) {
+  // Every retained 2v2 covenant and species is available each match.
+  if (gd.raw?.teamMonsterBalance) return { drawn: [], staticOff: [], banned: [] };
   const { core: nCore, addon: nAddon } = gd.bans(gd.difficulty);
   const staticOff = [...gd.modeInactiveBonds].filter((b) => gd.bond(b)).sort();
   const eligible = gd.bondIds.filter((b) => {

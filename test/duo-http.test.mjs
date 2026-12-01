@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { startServer } from '../game/server/index.js';
+import { DUO_COMBAT_PROTOCOL } from '../game/shared/duo.js';
 
 test('independent clients join via the same direct game server and recover their seats', async t => {
   const server = await startServer({ host: '127.0.0.1', port: 0, quiet: true, studio: false, assetIndex: false });
   t.after(() => server.close());
   const url = new URL('/duo/api', server.url);
+  const content = await fetch(new URL('/duo/native/operator/content', server.url));
+  assert.equal(content.headers.get('X-Weishu-Duo-Combat'), String(DUO_COMBAT_PROTOCOL));
+  assert.match((await content.json()).cs, /^[0-9a-f]{64}$/);
   const keys = Array.from({ length: 4 }, () => randomBytes(24).toString('hex'));
   async function action(seat, body, origin = url.origin) {
     const r = await fetch(url, {

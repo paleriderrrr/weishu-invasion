@@ -15,11 +15,13 @@ const idOf = seat => 'duo-' + seat;
 const phaseName = p => ({ PREP: 'prep', COMBAT: 'duel', UNITE: 'assist', RESULT: 'over' })[p] || 'operator';
 
 export class DuoMatch {
-  constructor(raw = getVersionData(version), seed = randomBytes(4).readUInt32LE(), format = DEFAULT_FORMAT) {
+  constructor(raw = getVersionData(version), seed = randomBytes(4).readUInt32LE(), format = DEFAULT_FORMAT, { cs, clientCombat = true } = {}) {
     check(Object.hasOwn(MATCH_SEATS, format), 'ACTION');
     this.raw = raw;
     this.seed = seed;
     this.format = format;
+    this.cs = cs;
+    this.clientCombat = clientCombat;
     this.seatCount = MATCH_SEATS[format];
     this.players = [];
     this.profiles = new WeakMap();
@@ -54,17 +56,25 @@ export class DuoMatch {
     this.ops.onLeave(idOf(seat));
   }
 
+  setConnected(seat, connected) {
+    const player = this.players[seat];
+    if (!player || player.connected === connected) return;
+    player.connected = connected;
+    if (connected) this.ops?.onReconnect(player.playerId);
+    else this.ops?.onDisconnect(player.playerId);
+  }
+
   start(now) {
     this.sched = new VirtualScheduler({ start: now, instantCombat: false });
     this.frames = this.players.map(() => ({ seq: 0, recent: [], field: null, snap: null, revision: 0 }));
     const options = { mode: 'coop', modeId: 'mode_multi_normal', difficulty: 'NORMAL', seed: this.seed, version,
-      scheduler: this.sched, seats: this.players, clientCombat: false, onEnd() {}, broadcast() {}, send() { return true; } };
+      scheduler: this.sched, seats: this.players, clientCombat: false, botRehearsal: 0, onEnd() {}, broadcast() {}, send() { return true; } };
     const enemySeats = this.players.map(seat => ({ ...seat }));
     const operatorLobby = operatorRoom(this.raw, version, this.players, this.profiles);
-    this.ops = new OperatorMatch({ ...options, data: this.raw, format: this.format,
+    this.ops = new OperatorMatch({ ...options, data: this.raw, format: this.format, cs: this.cs, clientCombat: this.clientCombat,
       send: (id, msg) => this.capture(this.players.findIndex(p => p.playerId === id), msg),
       broadcast: msg => { for (const p of this.players) if (!p.isBot) this.capture(p.seat, msg); } });
-    this.enemy = new EnemyMarket({ ...options, seats: enemySeats, fixedDeployCap: MAX_ENEMY_GROUPS,
+    this.enemy = new EnemyMarket({ ...options, format: this.format, seats: enemySeats, fixedDeployCap: MAX_ENEMY_GROUPS,
       data: invasionData(version) }, this.ops);
     this.ops.enemies = this.enemy;
     operatorLobby.room.match = this.ops;
@@ -78,6 +88,7 @@ export class DuoMatch {
     const f = this.frames[seat];
     if (!f) return false;
     this.onUpdate?.();
+    if (msg.t === 'b.start') { f.field = null; f.snap = null; return true; }
     if (msg.t === 'm.field') { f.field = msg; f.snap = null; }
     if (msg.t === 'b.snap') f.snap = msg;
     if (msg.t === 'm.public' || msg.t === 'm.private' || msg.t === 'm.result') return true;
@@ -87,6 +98,11 @@ export class DuoMatch {
   }
 
   tick(now) { if (this.ops && this.phase !== 'over') this.sched.advance(Math.max(0, now - this.sched.now())); }
+
+  report(seat, a, now) {
+    this.tick(now);
+    check(!this.ops || this.ops.submitBattle(idOf(seat), a.round, a), 'BATTLE_RESULT');
+  }
 
   edit(seat, a, now) {
     this.tick(now);
@@ -112,7 +128,10 @@ export class DuoMatch {
     stream.revision++;
   }
 
-  catalog() { return { versionDir: versionById(version).dir, diyKitted: KITTED_CHARS }; }
+  catalog() {
+    return { versionDir: versionById(version).dir, diyKitted: KITTED_CHARS,
+      teamMonsterBalance: this.format === '2v2' };
+  }
 
   view(seat, cursor) {
     const m = this.ops;
@@ -135,7 +154,7 @@ export class DuoMatch {
         roundsPassed: p.alive ? completedRounds : p.roundsPassed,
       })),
     };
-    const operator = { pub, priv, result: result || null, cursor: f.seq, events: newFrames,
+    const operator = { pub, priv, result: result || null, cursor: f.seq, events: newFrames, ...m.combatView(op.playerId),
       field: m.phase === 'PREP' && !f.field?.prep ? null : f.field, snap: f.snap };
     let monster = null;
     if (m.phase === 'PREP') {

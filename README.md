@@ -2,11 +2,11 @@
 
 ## 四人 2V2 协防分支
 
-每位玩家同时部署干员和怪物，可在原版怪物棋盘上按距门远近安排各组出场。房主可以用 AI 补满空位。先守自己的对位，漏怪交给队友协防。
+每位玩家同时部署干员和怪物，可在原版怪物棋盘上按距门远近安排各组出场。房间支持 1V1、2V2 和四人混战，房主可以用 AI 补满空位。2V2 先守自己的对位，实际漏进蓝门的怪物交给队友协防。
 
 ### 联机启动
 
-Windows x64 使用启动包时，解压后双击 `Start-Game.cmd`。素材从本机读取，房间由上海服务器同步。队友可以用启动包或浏览器打开邀请链接加入。纯本机模式使用 `Start-Game.cmd --local`。
+下载 [Windows x64 完整包](https://github.com/paleriderrrr/weishu-invasion/releases/latest)，解压后双击 `Start-Game.cmd`。首次启动会解包素材。可用的线上房间与启动包版本一致时，房间由上海服务器同步。其余情况自动使用本机和局域网。指定本机模式可运行 `Start-Game.cmd --local`。
 
 从源码启动需要 Node.js 22 或更高版本和 Python 3.11 或更高版本。在仓库根目录执行：
 
@@ -15,7 +15,7 @@ python setup-duo.py
 npm run duo
 ```
 
-打开[对抗大厅](http://127.0.0.1:31753/duo/)创建房间。已有上游 v1.2.0 本体包时，可以运行 `python setup-duo.py "4v4-windows-v1.2.0.zip"` 安装，脚本会校验 SHA-256。若从源码运行并需要原版模型和场景，请将配套素材按目录合并，保留两侧的 `public/assets/` 和 `data/local-assets.json`。
+打开终端显示的对抗大厅地址创建房间。已有上游 v1.2.0 本体包时，可以运行 `python setup-duo.py "4v4-windows-v1.2.0.zip"` 安装，脚本会校验 SHA-256。若从源码运行并需要原版模型和场景，请将配套素材按目录合并，保留两侧的 `public/assets/` 和 `data/local-assets.json`。
 
 [2V2 规则](game/docs/DUO.md) · [逐轮原版出怪表](game/docs/DUO-WAVES.md) · [侵略版 v1.2.0 发行包](https://github.com/lanxi-whale/weishu-invasion/releases/tag/v1.2.0)
 

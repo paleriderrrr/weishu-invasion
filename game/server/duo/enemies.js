@@ -3,12 +3,15 @@ import { SharedPool } from '../match/pool.js';
 import { boardOrder, tileKey } from '../match/board.js';
 import { enemyKeyOfChess } from '../match/monsterWave.js';
 import { prepareInvasion, groupWave, deployableSpecies, invasionPen } from './invasion.js';
-import { duoGroupChess } from '../../shared/duoGroups.js';
+import { duoGroupChess, duoTeamBonds } from '../../shared/duoGroups.js';
 
 // Keep the original invasion shop, finite pool, inventory, rewards and elite merge.
 export class EnemyMarket extends Match {
   constructor(options, operators) {
-    super({ ...options, data: { ...options.data, chess: duoGroupChess(options.data.chess),
+    const teamMonsterBalance = options.format === '2v2';
+    const bonds = teamMonsterBalance ? duoTeamBonds(options.data.bonds) : options.data.bonds;
+    super({ ...options, data: { ...options.data, teamMonsterBalance, bonds,
+      chess: duoGroupChess(options.data.chess, teamMonsterBalance),
       duoGroupSpecies: deployableSpecies(operators.gd) } });
     this.operators = operators;
     this.stageId = operators.stageId;

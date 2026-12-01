@@ -7,6 +7,7 @@ import { DEFAULT_FORMAT, seatLabel } from '../../shared/duo.js';
 
 let refresh;
 let side = 'operator';
+let warmedMonsterRoom;
 const paint = () => refresh?.(v => v + 1);
 let key, code, typed = '';
 let manualInvite = '';
@@ -41,6 +42,7 @@ const phaseName = () =>
     over: t('对局结束'),
   })[state.phase];
 function forget() {
+  warmedMonsterRoom = null;
   stream?.abort();
   stream = null;
   code = '';
@@ -224,6 +226,24 @@ async function request(type, extra, round) {
     paint();
   }
 }
+
+async function reportBattle(round, fields) {
+  const room = code;
+  const body = JSON.stringify({ type: 'battleResult', code: room, round, ...fields });
+  const current = () => state?.code === room && state.round === round &&
+    (state.operator.battle?.battleId === fields.battleId && state.operator.battle.lease === fields.lease && state.operator.battle.authoritative
+      || state.operator.jobs?.some(job => job.spec.battleId === fields.battleId && job.lease === fields.lease));
+  while (current()) {
+    try {
+      const response = await fetch('/duo/api', {
+        method: 'POST', body, signal: AbortSignal.timeout(7000),
+        headers: { 'Content-Type': 'application/json', 'X-Duo-Seat': key },
+      });
+      if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 429)) return;
+    } catch { /* Retain the finished result while this browser still owns the field. */ }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+}
 function enter(format, setFormat) {
   return html`<section class="duo-room-menu brackets">
     <h1>${t('对抗模式')}</h1>
@@ -261,7 +281,7 @@ function enter(format, setFormat) {
 function CampScreen({camp, hidden}) {
   const host = useRef(null);
   useLayoutEffect(() => {
-    host.current.duoSeat = () => ({state, catalog, emotes, connection, send, message, errorCode});
+    host.current.duoSeat = () => ({state, catalog, emotes, connection, send, reportBattle, message, errorCode});
     host.current.dispatchEvent(new Event('duo-update'));
   });
   return html`<iframe class="duo-monster-screen" hidden=${hidden} inert=${hidden} ref=${host} src=${'/duo/' + camp + '-screen'}
@@ -270,7 +290,8 @@ function CampScreen({camp, hidden}) {
 function room(prep) {
   const pub = state.operator?.pub;
   const player = pub?.players.find(p => p.seat === state.seat);
-  const warmMonster = state.phase === 'waiting' || (player?.alive && state.phase !== 'over');
+  if (prep && player?.alive) warmedMonsterRoom = state.code;
+  const warmMonster = player?.alive && state.phase !== 'over' && warmedMonsterRoom === state.code;
   const showMonster = prep && side === 'monster';
   const draw = state.operator?.result?.reason === 'duel-draw';
   const result = state.phase !== 'over' || draw ? null :

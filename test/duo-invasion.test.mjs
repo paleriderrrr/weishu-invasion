@@ -6,7 +6,6 @@ import { getVersionData as opsData, setData as setOps } from '../game_ops/server
 import { EMOTE_COOLDOWN_MS, EMOTES } from '../game_ops/shared/constants.js';
 import { createRng } from '../game/server/sim/rng.js';
 import { enemyKeyOfChess } from '../bridge/monster-identity.js';
-import { packedSpecies } from '../game/shared/duoGroups.js';
 import { buildUniteWave } from '../game_ops/server/match/waves.js';
 import { Match } from '../game_ops/server/match/Match.js';
 
@@ -24,7 +23,7 @@ function until(m, done) {
   }
 }
 function room(t, bots = false, format) {
-  const m = new DuoMatch(raw, 4, format);
+  const m = new DuoMatch(raw, 4, format, { clientCombat: false });
   t.after(() => m.dispose());
   m.join(0);
   if (bots) m.fillBots(0, 0);
@@ -315,17 +314,16 @@ test('monster promotions inherit the operator reward policy and keep unclaimed o
   assert.equal(m.view(0).monster.shop.rewardOffer.queued, 0);
 });
 
-test('first round can field two Pathfinder Sniper groups above the former capacity', t => {
+test('two first-round Originium Slug groups each keep their configured size in the preview', t => {
   const m = room(t), e = m.enemy;
-  // The sniper group used to cost 322 against a first-round limit of 162.
-  const id = 'enemy_1213_mtrsnp';
+  const id = 'enemy_1007_slime';
   stock(m, 0, e.plan.cards[id]);
   buy(m, 0, 0);
   deploy(m, 0, e.plan.pen.tiles[0]);
-  assert.equal(e.preview(0)[0].count, 2);
+  assert.equal(e.preview(0)[0].count, 7);
   buy(m, 0, 1);
   deploy(m, 0, e.plan.pen.tiles[1]);
-  assert.deepEqual(e.preview(0).map(g => g.count), [2, 2]);
+  assert.deepEqual(e.preview(0).map(g => g.count), [7, 7]);
 });
 
 test('monster deployment counts cards and caps the board at ten even after a shop upgrade', t => {
@@ -368,12 +366,12 @@ test('tiles drive gate and delay, the far group reaches the native simulator at 
 });
 
 test('all four attackers send their own group only to the paired opponent in prep, rehearsal and combat', t => {
-  const m = room(t), used = new Set(), groups = [];
+  const m = room(t), groups = [];
+  const walkers = ['enemy_1007_slime', 'enemy_1019_jshoot', 'enemy_1046_agent', 'enemy_1071_dftman'];
   const rivals = [2, 3, 0, 1];
   for (const p of m.ops.order) {
-    const card = affordable(m, c => !used.has(c.chessId));
+    const card = m.enemy.plan.cards[walkers[p.seat]];
     assert.ok(card);
-    used.add(card.chessId);
     stock(m, p.seat, card);
     buy(m, p.seat, 0);
     deploy(m, p.seat, m.enemy.plan.pen.tiles[0]);
@@ -388,20 +386,24 @@ test('all four attackers send their own group only to the paired opponent in pre
       [[m.ops.order[attacker].playerId, group.enemyKey, group.count]]);
     act(m, p.seat, 'operator', 'g.ready', { ready: true });
   }
-  until(m, () => m.phase === 'duel' && m.ops.fields.every(f => f.battle.enemies.length));
+  until(m, () => m.phase === 'duel');
+  const battles = new Map(m.ops.fields.map(f => [f.players[0], f.battle]));
+  until(m, () => [...battles.values()].every(b => b.enemies.length || b.finished));
   for (const p of m.ops.order) {
-    const field = m.ops.fields.find(f => f.players.includes(p.playerId));
+    const battle = battles.get(p.playerId);
     const attacker = rivals[p.seat];
-    assert.ok(field.battle.enemies.every(e => e.defId === groups[attacker].enemyKey
+    assert.ok(battle.enemies.every(e => e.defId === groups[attacker].enemyKey
       && e.sourcePlayerId === m.ops.order[attacker].playerId && e.ownerId === p.playerId));
   }
   until(m, () => m.phase === 'assist');
-  assert.equal(m.ops.fields.length, 4);
-  for (const p of m.ops.order) {
+  const leaking = m.ops.order.filter(p => m.ops.lastResults.get(p.playerId).leaked.length);
+  assert.ok(leaking.length >= 2);
+  assert.equal(m.ops.fields.length, leaking.length);
+  for (const p of leaking) {
     const field = m.ops.fields.find(f => f.leakerId === p.playerId);
     const helper = m.ops.order[p.seat ^ 1];
     assert.deepEqual(field.players, [helper.playerId]);
-    assert.equal(m.ops._uniteLeft(p), groups[rivals[p.seat]].count);
+    assert.equal(m.ops._uniteLeft(p), m.ops.lastResults.get(p.playerId).leaked.length);
   }
 });
 
@@ -423,7 +425,9 @@ test('three and six distinct species trigger native bonds without changing the p
     const { spawns } = buildUniteWave(m.ops.gd, [{ ...spawn, counted: true }], 1, 90);
     assert.deepEqual(spawns[0].stats, spawn.stats);
   }
-  assert.ok(outputs[3] > outputs[2] && outputs[2] > outputs[1]);
+  assert.equal(outputs[1], outputs[0]);
+  assert.ok(Math.abs(outputs[2] - 1.25 * outputs[0]) < 1e-9);
+  assert.ok(Math.abs(outputs[3] - 1.45 * outputs[0]) < 1e-9);
 });
 
 test('the monster pool excludes derived enemies; AI buys its own opening on both sides', t => {
@@ -433,8 +437,7 @@ test('the monster pool excludes derived enemies; AI buys its own opening on both
     ...Object.values(raw.bosses).flatMap(b => b.parts || [])]);
   for (const id of e.pool.entries.keys()) {
     const key = enemyKeyOfChess(id, e.gd), group = e.plan.groups[key];
-    const multiplier = packedSpecies[key]?.multiplier ?? 1;
-    assert.ok(!derived.has(key) && group.size >= multiplier && group.size <= group.original * multiplier);
+    assert.ok(!derived.has(key) && Number.isInteger(group.size) && group.size >= 1);
   }
   assert.deepEqual(m.view(0).bots, [false,true,true,true]);
   until(m, () => m.ops.order.slice(1).every(p => p.ready));

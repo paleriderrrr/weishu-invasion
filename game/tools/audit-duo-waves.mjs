@@ -9,7 +9,7 @@ import { bossPoolHp } from '../../game_ops/server/match/finalAssault.js';
 import { buildDeployMap, legalTiles, positionClass } from '../../game_ops/server/match/board.js';
 import { createRng } from '../server/sim/rng.js';
 import { GEO } from '../../game_ops/shared/constants.js';
-import { estimatedUnitPower, groupWave, prepareInvasion } from '../server/duo/invasion.js';
+import { estimatedUnitPower, groupWave, prepareInvasion, teamQuantityWeight } from '../server/duo/invasion.js';
 import { packedSpecies } from '../shared/duoGroups.js';
 
 setData(getVersionData(version));
@@ -173,7 +173,8 @@ function packComparisons(match) {
   const plan = prepareInvasion(gd, null, match.ops.gd, []);
   const units = Object.entries(plan.cards).map(([key, card]) => {
     const group = plan.groups[key];
-    const power = estimatedUnitPower(card, gd) * group.normalization * group.size /
+    const weight = gd.raw.teamMonsterBalance ? teamQuantityWeight(group.size) : group.size;
+    const power = estimatedUnitPower(card, gd) * group.normalization * weight /
       (100 * (match.ops.gd.enemy(key).beFactor || 1));
     return { key, name: card.name, tier: card.tier, size: group.size, power };
   });

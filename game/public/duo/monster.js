@@ -27,7 +27,7 @@ async function start() {
   const app = document.getElementById('app');
   // Start the same imports and asset requests the field view uses while the opening is still in progress.
   // The original mount still handles fallback and retries if warming fails.
-  const nativeData = loadNativeData(root, catalog.versionDir, LOBBY_DEFAULT_VERSION, GAME_FILES, data);
+  const nativeData = loadNativeData(root, catalog.versionDir, LOBBY_DEFAULT_VERSION, GAME_FILES, data, catalog.teamMonsterBalance);
   void ensurePixi().catch(() => {});
   void import('/duo/native/monster/public/js/render/app.js').catch(() => {});
   void Promise.all([nativeData, import('/duo/native/monster/public/js/assets.js')]).then(async ([, { assets }]) => {

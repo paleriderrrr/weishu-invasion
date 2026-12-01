@@ -4,6 +4,7 @@ import { FieldRunner } from '../../../game_ops/server/match/fields.js';
 import { planUnite } from '../../../game_ops/server/match/unite.js';
 import { uniteLeft } from '../../../game_ops/server/sim/spec.js';
 import { DEFAULT_FORMAT, partnerOf, rivalOf, teamOf, PREP_MS } from '../../shared/duo.js';
+import { validateDuoResult } from './localCombat.js';
 
 const reachedGate = leak => leak.goalReached === true && leak.counted !== false && !leak.uniteRuntime;
 
@@ -96,7 +97,10 @@ export class OperatorMatch extends Match {
         this._watchTargetField(p, this.fields) ?? this.fields[0];
       if (field) {
         this.watchers.set(p.playerId, field.fieldId);
-        if (p.connected) this._sendField(p.playerId, field.fieldId);
+        if (p.connected) {
+          if (field.cc) this._sendStart(p.playerId, field, { watch: !field.players.includes(p.playerId) });
+          else this._sendField(p.playerId, field.fieldId);
+        }
       }
     }
   }
@@ -107,12 +111,13 @@ export class OperatorMatch extends Match {
     const field = this.fields.find(f => f.leakerId === id);
     if (!field) return null;
     const extra = this.unitePlan.notReentered.get(id) || 0;
+    const sent = this.unitePlan.leaked.filter(l => l.sourcePlayerId === id).length;
+    if (field.cc) return extra + (field.done ? this.assistLeaks(field, field.result).length : sent);
     if (field.battle.finished) {
       const result = this.runner?.resultOf(field) ?? field.battle.result();
       if (result.synthetic) return this.lastResults.get(id).leaked.length;
       return extra + this.assistLeaks(field, result).length;
     }
-    const sent = this.unitePlan.leaked.filter(l => l.sourcePlayerId === id).length;
     const standing = uniteLeft(field.battle)?.[id] ?? (field.battle.started ? 0 : sent);
     return extra + Math.min(standing, sent);
   }
@@ -140,33 +145,129 @@ export class OperatorMatch extends Match {
       leaked: lanes.flatMap(l => l.leaked), notReentered: new Map(lanes.flatMap(l => [...l.notReentered])) };
     this.phase = 'UNITE';
     this.unitePlan = plan;
-    this.fields = lanes.map(lane => {
+    const fields = lanes.map(lane => {
       const helper = lane.helpers[0];
       const fieldId = 'u:' + helper.playerId;
       const opts = this._uniteOpts(lane, this.wave.timeLimit);
       opts.fieldId = fieldId;
       opts.flags.duelGateLeaks = true;
-      return { fieldId, kind: 'unite', players: [helper.playerId], leakerId: lane.leakers[0].playerId,
-        battle: this.newBattle(opts), live: true };
+      const info = { fieldId, kind: 'unite', players: [helper.playerId] };
+      return { ...(this.clientCombat ? this._ccField({ ...info, opts }) : { ...info, battle: this.newBattle(opts), live: true }),
+        leakerId: lane.leakers[0].playerId };
     });
+    if (this.clientCombat) this._launch(fields);
+    else this.fields = fields;
     this.deadline = this.sched.now() + this.wave.timeLimit * 1000 / this.gameSpeed;
     this._defaultWatch();
     this.markPublic();
+    if (this.clientCombat) return;
     this.runner = new FieldRunner(this, this.fields, { onTick: runner => {
       if (runner.ticks % 30 === 0) this.markPublic();
-    }, onDone: runner => {
-      const perPlayer = {};
-      for (const field of this.fields) {
-        const result = runner.resultOf(field);
-        this._collectSimErrors(field, result);
-        const id = field.players[0], pp = result.perPlayer[id];
-        if (pp) perPlayer[id] = { ...pp, leaked: this.assistLeaks(field, result) };
-        if (result.synthetic) plan.notReentered.set(field.leakerId, this.lastResults.get(field.leakerId).leaked.length);
-        field.live = false;
-      }
-      this.settle(plan, { perPlayer, unspawned: [] });
-    } });
+    }, onDone: runner => this._settleAssist(field => runner.resultOf(field)) });
     this.runner.start();
+  }
+
+  _finishUniteClient() { this._settleAssist(field => field.result); }
+
+  _settleAssist(resultOf) {
+    const plan = this.unitePlan;
+    const perPlayer = {};
+    for (const field of this.fields) {
+      const result = resultOf(field);
+      this._collectSimErrors(field, result);
+      const id = field.players[0], pp = result.perPlayer[id];
+      if (pp) perPlayer[id] = { ...pp, leaked: this.assistLeaks(field, result) };
+      if (result.synthetic) plan.notReentered.set(field.leakerId, this.lastResults.get(field.leakerId).leaked.length);
+      field.live = false;
+    }
+    this.settle(plan, { perPlayer, unspawned: [] });
+  }
+
+  _launch(fields) {
+    this.fields = fields;
+    for (const f of fields) this._assignDuoField(f);
+  }
+
+  _assignDuoField(f, exclude = null) {
+    const online = this.order.filter(p => !p.isBot && !p.left && p.connected && p.playerId !== exclude);
+    const load = p => this.fields.filter(q => !q.result && q !== f && q.authority === p.playerId).length;
+    const owner = online.find(p => f.players.includes(p.playerId)) ?? online.sort((a, b) => load(a) - load(b))[0];
+    if (!owner) return false;
+    f.lease = (f.lease || 0) + 1;
+    this._assignClient(f, owner.playerId);
+    return true;
+  }
+
+  _armDeadline(f) {
+    if (f.deadlineTimer) this.cancel(f.deadlineTimer);
+    const wait = 20_000 + (f.spec.timeLimit || 90) * 1000 / this.gameSpeed;
+    f.deadlineTimer = this.later(wait, () => {
+      f.deadlineTimer = null;
+      if (f.result || f.done) return;
+      if (this._assignDuoField(f, f.authority)) this.markPublic();
+      else if (!f.offscreen) this._runOnServer(f);
+      else this._armDeadline(f);
+    });
+  }
+
+  // Override the native takeover hook: a field can move to another browser or wait for reconnect.
+  _runOnServer(f) {
+    if (!f || f.done || f.result) return;
+    const previous = f.authority;
+    this._clearFieldTimers(f);
+    f.authority = null;
+    if (!this._assignDuoField(f, previous)) {
+      f.offscreen = true;
+      f.mode = 'waiting';
+      f.waitTimer = this.later(5000, () => { f.waitTimer = null; if (!f.authority && this._assignDuoField(f)) this.markPublic(); });
+    }
+    this.markPublic();
+  }
+
+  _authorityLost(p) {
+    for (const f of this.fields) if (f.cc && f.authority === p.playerId) this._runOnServer(f);
+  }
+
+  onReconnect(playerId) {
+    super.onReconnect(playerId);
+    this.guard(() => {
+      for (const f of this.fields) {
+        if (f.cc && !f.authority && !f.result && this._assignDuoField(f)) this.markPublic();
+      }
+    });
+  }
+
+  combatView(pid) {
+    const visible = this.fields.find(f => f.cc && f.fieldId === this.watchers.get(pid));
+    const assigned = f => !f.result && f.authority === pid;
+    const battle = visible ? { ...this._startMsg(visible, pid, { watch: !visible.players.includes(pid) }),
+      authoritative: assigned(visible) && !visible.offscreen, lease: visible.lease } : null;
+    const jobs = this.fields.filter(f => f.cc && (f !== visible || f.offscreen) && assigned(f)).map(f => ({ spec: f.spec, lease: f.lease }));
+    return { battle, jobs };
+  }
+
+  submitBattle(pid, round, { battleId, lease, result, cs }) {
+    if (round !== this.round || !['COMBAT', 'UNITE'].includes(this.phase)) return true;
+    const f = this.fields.find(field => field.cc && field.battleId === battleId);
+    if (!f || f.result || f.authority !== pid || f.lease !== lease) return true;
+    const checked = cs === (this.cs ?? undefined) ? validateDuoResult(f.spec, result, this.gd) : { reason: 'content version' };
+    if (!checked.ok) {
+      this.log.warn?.(`[duo] rejected ${battleId} from ${pid}: ${checked.reason}`);
+      this.guard(() => this._runOnServer(f));
+      return false;
+    }
+    this.guard(() => {
+      f.result = checked.result;
+      f.resultSource = 'client';
+      f.endGt = f.result.time;
+      const { killed, total, resolved, time, perPlayer } = f.result;
+      const leaks = Object.values(perPlayer).flatMap(p => p.leaked).filter(reachedGate).length;
+      f.progress = { ...f.progress, killed, total, resolved, gt: time, leaks };
+      if (f.deadlineTimer) { this.cancel(f.deadlineTimer); f.deadlineTimer = null; }
+      this.markPublic();
+      this._armRelease(f);
+    });
+    return true;
   }
 
   enterSpDraft() {

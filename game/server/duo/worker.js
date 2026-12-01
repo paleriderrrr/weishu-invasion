@@ -4,12 +4,15 @@ import { setData, getVersionData } from '../data.js';
 import { LOBBY_DEFAULT_VERSION } from '../../shared/versions.js';
 import { DEFAULT_FORMAT, MATCH_SEATS } from '../../shared/duo.js';
 import { setData as setOps, getVersionData as opsData } from '../../../game_ops/server/data.js';
+import { getOperatorVersions } from './static.js';
 
 // As in the version match host, install the season before loading simulation content.
 process.env.OPS_MODE = '1';
 setData(getVersionData(LOBBY_DEFAULT_VERSION));
 setOps(opsData(LOBBY_DEFAULT_VERSION));
 const { DuoMatch, DuelError } = await import('./match.js');
+const cs = (await getOperatorVersions()).csOf(LOBBY_DEFAULT_VERSION);
+if (!cs) throw Error('Duo operator content is unavailable');
 
 const rooms = new Map();
 let timer;
@@ -73,7 +76,7 @@ function dispatch(a, key) {
       do {
         code = randomBytes(3).toString('hex').toUpperCase();
       } while (rooms.has(code));
-      const match = new DuoMatch(undefined, undefined, format);
+      const match = new DuoMatch(undefined, undefined, format, { cs });
       const room = { code, match, keys: [], streams: new Map(), seen: Date.now(), version: 0, dirty: true };
       match.onUpdate = () => { room.dirty = true; };
       rooms.set(code, room);
@@ -88,9 +91,15 @@ function dispatch(a, key) {
     if (seat < 0 && ['create', 'join'].includes(a.type)) {
       seat = match.join(Date.now(), false, a.profile);
       keys.push(key);
+      match.setConnected(seat, false);
     }
     if (seat < 0) return reply(403, { error: 'SEAT' });
     room.seen = Date.now();
+    if (a.type === 'battleResult') {
+      match.report(seat, a, room.seen);
+      publish(room);
+      return reply(200, { ok: true });
+    }
     if (a.type === 'leave' || (['operator', 'monster'].includes(a.type) && a.intent === 'g.leave')) {
       if (match.phase === 'waiting') {
         match.leaveWaiting(seat);
@@ -122,12 +131,15 @@ function dispatch(a, key) {
 
 function subscribe(a, key, port) {
   const room = rooms.get(a.code);
-  const data = room && snapshot(room, key, a.cursor);
-  if (!data) {
+  const seat = room?.keys.indexOf(key) ?? -1;
+  if (seat < 0) {
     port.postMessage(room ? { status: 403, data: { error: 'SEAT' } } : { status: 404, data: { error: 'ROOM' } });
     port.close();
     return;
   }
+  room.match.setConnected(seat, true);
+  publish(room);
+  const data = snapshot(room, key, a.cursor);
   const previous = room.streams.get(key);
   if (previous) {
     previous.port.postMessage({ status: 403, data: { error: 'SEAT' } });
@@ -136,7 +148,9 @@ function subscribe(a, key, port) {
   const stream = { port, cursor: data.operator?.cursor };
   room.streams.set(key, stream);
   port.once('close', () => {
-    if (room.streams.get(key) === stream) room.streams.delete(key);
+    if (room.streams.get(key) !== stream) return;
+    room.streams.delete(key);
+    if (room.keys.includes(key) && rooms.has(room.code)) room.match.setConnected(room.keys.indexOf(key), false);
   });
   port.postMessage({ status: 200, data });
 }

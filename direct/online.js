@@ -2,10 +2,24 @@ import { readFile } from 'node:fs/promises';
 import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 import { siteCsp } from '../game/server/http/csp.js';
+import { getOperatorVersions } from '../game/server/duo/static.js';
+import { DUO_COMBAT_PROTOCOL } from '../game/shared/duo.js';
+import { LOBBY_DEFAULT_VERSION } from '../game/shared/versions.js';
 
 const origin = 'https://blogmotel.top';
 const publicDir = fileURLToPath(new URL('../game/public/', import.meta.url));
 const csp = siteCsp(publicDir);
+
+export async function supportsOnlineRooms() {
+  try {
+    const response = await fetch(new URL('/duo/native/operator/content', origin), { signal: AbortSignal.timeout(4000) });
+    if (!response.ok || response.headers.get('X-Weishu-Duo-Combat') !== String(DUO_COMBAT_PROTOCOL)) return false;
+    const remote = await response.json();
+    return remote.cs === (await getOperatorVersions()).csOf(LOBBY_DEFAULT_VERSION);
+  } catch {
+    return false;
+  }
+}
 
 export async function enableOnlineRooms(app) {
   const local = new URL(app.url);
