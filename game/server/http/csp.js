@@ -10,14 +10,25 @@ import { createHash } from 'node:crypto';
 // SES evaluates confined code. This relaxation belongs only to the simulation Worker, never its parent document.
 export const SIM_WORKER_CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'";
 
+function importMapHashes(html) {
+  return Array.from(html.matchAll(/<script\s+type=["']importmap["']\s*>([\s\S]*?)<\/script>/g), ([, script]) => {
+    // HTML normalizes line endings before the browser checks the inline hash.
+    return `'sha256-${createHash('sha256').update(script.replace(/\r\n?/g, '\n')).digest('base64')}'`;
+  });
+}
+
+export function cspWithImportMaps(policy, html) {
+  const hashes = importMapHashes(html).filter(hash => !policy.includes(hash));
+  if (!hashes.length) return policy;
+  return policy.replace(/(^|;\s*)script-src(?=\s|;|$)[^;]*/, directive => directive + ' ' + hashes.join(' '));
+}
+
 export function siteCsp(publicDir) {
   const hashes = new Set();
   for (const rel of ['index.html', 'duo/index.html', 'studio/index.html', 'studio/console.html', 'dev/game-mock.html', 'dev/render-demo.html', 'dev/battle-perf.html', 'dev/uikit.html']) {
     let html;
     try { html = fs.readFileSync(path.join(publicDir, rel), 'utf8'); } catch { continue; }
-    for (const m of html.matchAll(/<script\s+type=["']importmap["']\s*>([\s\S]*?)<\/script>/g)) {
-      hashes.add(`'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
-    }
+    for (const hash of importMapHashes(html)) hashes.add(hash);
   }
   return `default-src 'self'; script-src 'self'${hashes.size ? ' ' + [...hashes].join(' ') : ''}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'`;
 }

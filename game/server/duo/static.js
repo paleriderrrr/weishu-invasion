@@ -2,6 +2,7 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createStaticHandler } from '../http/static.js';
+import { cspWithImportMaps } from '../http/csp.js';
 import { DEFAULT_VERSION, LOBBY_DEFAULT_VERSION, versionById } from '../../shared/versions.js';
 import { DUO_COMBAT_PROTOCOL } from '../../shared/duo.js';
 
@@ -71,6 +72,8 @@ export async function serveDuoNative(req, res, rawPath, query) {
       ];
       shell = shell.replace('</head>', preload.join('\n') + '\n</head>');
     }
+    const policy = res.getHeader('Content-Security-Policy');
+    if (typeof policy === 'string') res.setHeader('Content-Security-Policy', cspWithImportMaps(policy, shell));
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(req.method === 'HEAD' ? undefined : shell);
     return true;

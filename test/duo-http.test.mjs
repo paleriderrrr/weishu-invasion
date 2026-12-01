@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { startServer } from '../game/server/index.js';
 import { DUO_COMBAT_PROTOCOL } from '../game/shared/duo.js';
@@ -11,6 +11,11 @@ test('independent clients join via the same direct game server and recover their
   const content = await fetch(new URL('/duo/native/operator/content', server.url));
   assert.equal(content.headers.get('X-Weishu-Duo-Combat'), String(DUO_COMBAT_PROTOCOL));
   assert.match((await content.json()).cs, /^[0-9a-f]{64}$/);
+  const screen = await fetch(new URL('/duo/operator-screen', server.url));
+  const [, importMap] = (await screen.text()).match(/<script type="importmap">([\s\S]*?)<\/script>/);
+  assert.equal(JSON.parse(importMap).imports['/sim/'], '/duo/native/operator/server/sim/');
+  const hash = createHash('sha256').update(importMap.replace(/\r\n?/g, '\n')).digest('base64');
+  assert.ok(screen.headers.get('Content-Security-Policy').includes(`'sha256-${hash}'`));
   const keys = Array.from({ length: 4 }, () => randomBytes(24).toString('hex'));
   async function action(seat, body, origin = url.origin) {
     const r = await fetch(url, {
