@@ -1003,7 +1003,9 @@ export async function createFieldView(host, options = {}) {
         // also while its drop is still held on that tile (the direction step pins it there, so `moved` is false); turned in
         // place, retreated or moved on the bench it does not
         const was = prevAt.get(e.uid);
-        if (was && e.area === 'board' && (was.area !== 'board' || was.row !== e.row || was.col !== e.col) && !(dragState && dragState.key === key)) landPiece(v, 'board');
+        // Moving an already deployed group keeps its preview opaque through the move.
+        const movingGroup = was?.area === 'board' && v.groupCount >= 2;
+        if (was && !movingGroup && e.area === 'board' && (was.area !== 'board' || was.row !== e.row || was.col !== e.col) && !(dragState && dragState.key === key)) landPiece(v, 'board');
       }
       v._home = w;
       v.groupCount = e.area === 'board' ? groupCounts?.get(e.uid) || 0 : 0;
@@ -2232,6 +2234,7 @@ export async function createFieldView(host, options = {}) {
           }
         }
       }
+      const showGroups = mode === 'prep' && (camKind === 'prep' || camKind === 'pen') && !lastPrep?.ps?.ready;
       for (const [key, v] of views) {
         if (v._tween) {
           const tw = v._tween;
@@ -2244,10 +2247,8 @@ export async function createFieldView(host, options = {}) {
         }
         v.update(dt, cam, clock);
         if (v.groupCount >= 2) {
-          if (mode === 'prep' && camKind === 'prep' && !v._tween && !lastPrep?.ps?.ready
-            && dragState?.view !== v && !held.has(v.uid) && !marchState?.departures.has(v.uid)) {
-            groupFigures.update(v, v.groupCount);
-          } else groupFigures.hide(v);
+          if (showGroups && !marchState?.departures.has(v.uid)) groupFigures.update(v, v.groupCount);
+          else groupFigures.hide(v);
         }
         if (v.remove) { dropView(key); if (mode === 'battle') gone.add(key); }
       }
