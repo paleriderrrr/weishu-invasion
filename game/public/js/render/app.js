@@ -273,7 +273,6 @@ export async function createFieldView(host, options = {}) {
     vfxGround: new P.Container(), vfxOver: new P.Container(),
   };
   layers.units.sortableChildren = true;
-  const groupFigures = new GroupFigures(P, app.renderer, layers.units);
   world.addChild(layers.ground, layers.anim, layers.overlay, layers.shadow, layers.groundFx, layers.vfxGround, layers.fxNormal, layers.units, layers.fxAdd, layers.vfxOver, layers.bars, layers.text);
   stage.addChild(backdrop, world, layers.screen);
 
@@ -397,6 +396,7 @@ export async function createFieldView(host, options = {}) {
     loadLevel: unitLoadLevel,
     surfaceLayer: (row) => tiles.surfaceLayer(row),
   };
+  const groupFigures = new GroupFigures(ctx);
   // the prep landings' generic sounds ahead of the first round start (audio.js warmLandings: a download would bunch the
   // replay's first landings together); a wish kept until the first gesture / audible SFX
   try { ctx.audio?.warmLandings?.(); } catch { /* the sound is optional */ }
@@ -566,6 +566,7 @@ export async function createFieldView(host, options = {}) {
   const setShadow = (t) => {
     ctx.shadowTex = t;
     for (const v of views.values()) if (v.shadow && !v.destroyed) v.shadow.texture = t;
+    for (const v of groupFigures.members()) v.shadow.texture = t;
     for (const v of penViews.values()) if (v.shadow && !v.destroyed) v.shadow.texture = t;
   };
   function loadShadow() {
@@ -2145,14 +2146,16 @@ export async function createFieldView(host, options = {}) {
     visibleCount = 0;
     visibleSpines = 0;
     let clipped = 0;
-    for (const v of views.values()) {
+    const sample = (v) => {
       if (v.culled) culledCount++;
-      else if (v.root?.visible !== false) {
+      else if (v.root?.visible !== false && v.root?.renderable !== false && v.body?.renderable !== false) {
         visibleCount++;
         if (v.actor && v.spineReady) visibleSpines++;
         if (v.actor?.clipped && v.alive !== false) clipped++;
       }
-    }
+    };
+    for (const v of views.values()) sample(v);
+    for (const v of groupFigures.members()) sample(v);
     for (const v of penViews.values()) {
       if (v.culled) culledCount++;
       else if (!penHidden) visibleCount++;
@@ -2247,7 +2250,7 @@ export async function createFieldView(host, options = {}) {
         }
         v.update(dt, cam, clock);
         if (v.groupCount >= 2) {
-          if (showGroups && !marchState?.departures.has(v.uid)) groupFigures.update(v, v.groupCount);
+          if (showGroups && !marchState?.departures.has(v.uid)) groupFigures.update(v, v.groupCount, dt, cam, clock);
           else groupFigures.hide(v);
         }
         if (v.remove) { dropView(key); if (mode === 'battle') gone.add(key); }
@@ -2280,6 +2283,7 @@ export async function createFieldView(host, options = {}) {
     if (app.renderer.resolution !== res) {
       // Cached Spine frames use the canvas's DPR. Release their sprites before replacing the atlas pages.
       for (const v of views.values()) v.releaseImpostor?.();
+      for (const v of groupFigures.members()) v.releaseImpostor();
       for (const v of penViews.values()) v.releaseImpostor();
       leader?.view.releaseImpostor();
       impostors.destroy();
@@ -2323,6 +2327,7 @@ export async function createFieldView(host, options = {}) {
     }
     if (mode === 'prep' && lastPrep) setPrep(lastPrep.ps, lastPrep.o);
     for (const v of views.values()) v.retryAssets?.();
+    for (const v of groupFigures.members()) v.retryAssets();
     for (const v of penViews.values()) v.retryAssets?.();
     leader?.view.retryAssets?.();
   }
@@ -2333,6 +2338,7 @@ export async function createFieldView(host, options = {}) {
     retryBoard();
     if (assets.loaded === false && typeof assets.ready === 'function') assets.ready();
     for (const v of views.values()) v.retryAssets?.();
+    for (const v of groupFigures.members()) v.retryAssets();
     for (const v of penViews.values()) v.retryAssets?.();
     leader?.view.retryAssets?.();
   };
