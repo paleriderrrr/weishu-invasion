@@ -8,6 +8,8 @@
 
 下载 [Windows x64 完整包](https://github.com/paleriderrrr/weishu-invasion/releases/latest)，解压后双击 `Start-Game.cmd`。首次启动会解包素材。可用的线上房间与启动包版本一致时，房间由上海服务器同步。其余情况自动使用本机和局域网。指定本机模式可运行 `Start-Game.cmd --local`。
 
+公网联机的玩家各自启动自己的包，再打开邀请链接或在本机大厅粘贴房间码。游戏页面和素材随包提供。
+
 从源码启动需要 Node.js 22 或更高版本和 Python 3.11 或更高版本。在仓库根目录执行：
 
 ```sh

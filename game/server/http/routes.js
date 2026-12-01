@@ -84,16 +84,17 @@ const wantsTraffic = (query) => /(?:^|&)traffic(?:=(?:1|true|yes))?(?:&|$)/i.tes
  * @param {{ serveStatic: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse,
  *             rawPath: string, query: string) => Promise<void>,
  *           health: Parameters<typeof healthReport>[0], log: object, trustProxy?: 'auto' | boolean,
- *           csp?: string | null, duoHome?: boolean,
+ *           csp?: string | null, duoHome?: boolean, duoRoomsOnly?: boolean,
  *           studio?: { handles: (rawPath: string) => boolean, handle: (req: any, res: any, rawPath: string, query: string) => Promise<void> } | null }} deps
  *   trustProxy: whose forwarding headers name the client (net.js clientAddress; the server's TRUST_PROXY); studio: the
  *   plugin studio (server/studio/index.js), or none
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void}
  */
-import { serveDuoNative } from '../duo/static.js';
+import { serveDuoContent, serveDuoNative } from '../duo/static.js';
 import { duoRouter } from '../duo/http.js';
+import { DUO_LAUNCH_PORT } from '../../shared/duo.js';
 
-export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null, duoHome = false }) {
+export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null, duoHome = false, duoRoomsOnly = false }) {
   const duo = duoRouter();
   async function handleRequest(req, res) {
     const url = req.url || '/';
@@ -102,8 +103,10 @@ export function createRequestHandler({ serveStatic, health, log, trustProxy = 'a
     if (!parts) { sendError(req, res, 400, '请求地址无效 · Bad request'); return; }
     if (parts.rawPath === '/duo/api') { await duo(req, res); return; }
     if (parts.rawPath === '/duo/events' && req.method === 'GET') { await duo(req, res, parts.query); return; }
-    if (trustedRuntime && parts.rawPath.startsWith('/x/') && await trustedRuntime.route(req,res,parts.rawPath)) return;
-    if (studio && studio.handles(parts.rawPath)) { await studio.handle(req, res, parts.rawPath, parts.query); return; }
+    if (!duoRoomsOnly) {
+      if (trustedRuntime && parts.rawPath.startsWith('/x/') && await trustedRuntime.route(req,res,parts.rawPath)) return;
+      if (studio && studio.handles(parts.rawPath)) { await studio.handle(req, res, parts.rawPath, parts.query); return; }
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.setHeader('Allow', 'GET, HEAD');
       sendError(req, res, 405, '不支持的请求方法 · Method not allowed');
@@ -114,9 +117,20 @@ export function createRequestHandler({ serveStatic, health, log, trustProxy = 'a
       sendJson(req, res, 200, healthReport(health, withTraffic));
       return;
     }
-    if (await serveDuoNative(req, res, parts.rawPath, parts.query)) return;
     const duoPage = /^\/duo(?:\/(?:index\.html)?)?$/.test(parts.rawPath)
       || (duoHome && (parts.rawPath === '/' || parts.rawPath === '/index.html'));
+    if (duoRoomsOnly) {
+      if (parts.rawPath === '/duo/native/operator/content') return serveDuoContent(req, res);
+      if (!duoPage) return sendJson(req, res, 404, { error: 'NOT_FOUND' });
+      const code = new URLSearchParams(parts.query).get('room')?.trim().toUpperCase();
+      if (code && !/^[0-9A-F]{6}$/.test(code)) return sendJson(req, res, 400, { error: 'ROOM' });
+      const launcher = new URL(`http://127.0.0.1:${DUO_LAUNCH_PORT}/duo/`);
+      if (code) launcher.searchParams.set('room', code);
+      res.writeHead(302, { Location: launcher.href, 'Cache-Control': 'no-store', 'Content-Length': 0 });
+      res.end();
+      return;
+    }
+    if (await serveDuoNative(req, res, parts.rawPath, parts.query)) return;
     const path = duoPage ? '/duo/index.html' : parts.rawPath;
     await serveStatic(req, res, path, parts.query);
   }

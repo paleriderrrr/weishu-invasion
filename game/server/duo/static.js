@@ -39,25 +39,31 @@ function nativeHandler(side) {
   return handlers.get(side);
 }
 
+export async function serveDuoContent(req, res) {
+  const versions = await getOperatorVersions();
+  const content = versions.content(LOBBY_DEFAULT_VERSION);
+  const originalCs = versions.csOf(DEFAULT_VERSION);
+  const tag = `"duo-${content.cs}-${originalCs}"`;
+  const headers = { ETag: tag, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache',
+    'X-Weishu-Duo-Combat': String(DUO_COMBAT_PROTOCOL) };
+  const cached = req.headers['if-none-match'] === tag;
+  res.writeHead(cached ? 304 : 200, headers);
+  res.end(cached || req.method === 'HEAD' ? undefined : JSON.stringify({ ...content, originalCs }));
+}
+
 // Keep public/js and shared as siblings, as they are in each original client.
 export async function serveDuoNative(req, res, rawPath, query) {
   if (rawPath === '/duo/native/operator/content') {
-    const versions = await getOperatorVersions();
-    const content = versions.content(LOBBY_DEFAULT_VERSION);
-    const originalCs = versions.csOf(DEFAULT_VERSION);
-    const tag = `"duo-${content.cs}-${originalCs}"`;
-    const headers = { ETag: tag, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache',
-      'X-Weishu-Duo-Combat': String(DUO_COMBAT_PROTOCOL) };
-    const cached = req.headers['if-none-match'] === tag;
-    res.writeHead(cached ? 304 : 200, headers);
-    res.end(cached || req.method === 'HEAD' ? undefined : JSON.stringify({ ...content, originalCs }));
+    await serveDuoContent(req, res);
     return true;
   }
   const screen = /^\/duo\/(monster|operator)-screen$/.exec(rawPath);
   if (screen) {
     const side = screen[1];
     const original = await readFile(new URL(side === 'operator' ? '../../../game_ops/public/index.html' : '../../public/index.html', import.meta.url), 'utf8');
-    let shell = original.replaceAll('href="/css/', 'href="/duo/native/' + side + '/public/css/')
+    let shell = original
+      .replace(/<link\b[^>]*\bhref="https:\/\/fonts\.(?:googleapis|gstatic)\.com(?:\/[^"]*)?"[^>]*>\s*/g, '')
+      .replaceAll('href="/css/', 'href="/duo/native/' + side + '/public/css/')
       .replaceAll('/js/main.js', '/duo/' + side + '.js');
     if (side === 'operator') {
       shell = shell.replace('"imports": {', '"imports": { "/sim/": "/duo/native/operator/server/sim/", "/shared/": "/duo/native/operator/shared/",');

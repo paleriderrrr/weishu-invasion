@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { startServer } from '../game/server/index.js';
 import { lanUrls, shutdownHandler } from '../game/server/http/boot.js';
+import { DUO_LAUNCH_PORT } from '../game/shared/duo.js';
 
 try {
   const remote = process.argv.includes('--local') ? null : await import('./online.js');
   const online = await remote?.supportsOnlineRooms();
   const srv = await startServer({ duoHome: true, studio: false, assetIndex: false, trustProxy: false,
-    ...(online ? { host: '127.0.0.1', port: 31753 } : {}) });
+    ...(online ? { host: '127.0.0.1', port: DUO_LAUNCH_PORT } : {}) });
   if (online) await remote.enableOnlineRooms(srv);
   const local = new URL('/duo/', srv.url);
   const network = (srv.host === '::' || srv.host === '0.0.0.0' ? lanUrls(srv.port) : [])

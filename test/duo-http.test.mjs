@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { startServer } from '../game/server/index.js';
-import { DUO_COMBAT_PROTOCOL } from '../game/shared/duo.js';
+import { DUO_COMBAT_PROTOCOL, DUO_LAUNCH_PORT } from '../game/shared/duo.js';
 
 test('independent clients join via the same direct game server and recover their seats', async t => {
   const server = await startServer({ host: '127.0.0.1', port: 0, quiet: true, studio: false, assetIndex: false });
@@ -12,7 +12,9 @@ test('independent clients join via the same direct game server and recover their
   assert.equal(content.headers.get('X-Weishu-Duo-Combat'), String(DUO_COMBAT_PROTOCOL));
   assert.match((await content.json()).cs, /^[0-9a-f]{64}$/);
   const screen = await fetch(new URL('/duo/operator-screen', server.url));
-  const [, importMap] = (await screen.text()).match(/<script type="importmap">([\s\S]*?)<\/script>/);
+  const html = await screen.text();
+  assert.doesNotMatch(html, /https:\/\/fonts\.(?:googleapis|gstatic)\.com/);
+  const [, importMap] = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
   assert.equal(JSON.parse(importMap).imports['/sim/'], '/duo/native/operator/server/sim/');
   const hash = createHash('sha256').update(importMap.replace(/\r\n?/g, '\n')).digest('base64');
   assert.ok(screen.headers.get('Content-Security-Policy').includes(`'sha256-${hash}'`));
@@ -54,9 +56,24 @@ test('independent clients join via the same direct game server and recover their
   assert.equal((await action(0, { type: 'view', code })).status, 404);
 });
 
-test('a room streams authenticated updates automatically and resumes the same seat', async t => {
-  const server = await startServer({ host: '127.0.0.1', port: 0, quiet: true, studio: false, assetIndex: false });
+test('the public room service redirects invites and streams state without serving the game', async t => {
+  const server = await startServer({ host: '127.0.0.1', port: 0, quiet: true, studio: false, assetIndex: false, duoHome: true, duoRoomsOnly: true });
   t.after(() => server.close());
+  assert.equal(server.wss, null);
+  const invite = await fetch(server.url + '/duo/?room=abc123&redirect=https://example.invalid', { redirect: 'manual' });
+  assert.equal(invite.status, 302);
+  assert.equal(invite.headers.get('location'), `http://127.0.0.1:${DUO_LAUNCH_PORT}/duo/?room=ABC123`);
+  assert.equal(await invite.text(), '');
+  assert.equal((await fetch(server.url + '/duo/?room=invalid', { redirect: 'manual' })).status, 400);
+  const files = ['/duo/operator-screen', '/duo/combatWorker.js', '/duo/native/operator/data/local-assets.json',
+    '/assets/icon.png', '/data/chess.json', '/shared/duo.js', '/sim/spec.js', '/fonts/fonts.css'];
+  for (const route of files) {
+    const response = await fetch(server.url + route);
+    assert.equal(response.status, 404, route);
+  }
+  const content = await fetch(server.url + '/duo/native/operator/content');
+  assert.equal(content.headers.get('X-Weishu-Duo-Combat'), String(DUO_COMBAT_PROTOCOL));
+  assert.match((await content.json()).cs, /^[0-9a-f]{64}$/);
   const keys = [0, 1, 2].map(() => randomBytes(24).toString('hex'));
   const send = async (seat, action) => {
     const response = await fetch(server.url + '/duo/api', {
