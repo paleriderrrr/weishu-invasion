@@ -4,18 +4,22 @@
 
 每位玩家同时部署干员和怪物，可在原版怪物棋盘上按距门远近安排各组出场。房主可以用 AI 补满空位。先守自己的对位，漏怪交给队友协防。
 
-使用 Node.js 22 或更高版本和 Python 3.11 或更高版本。在仓库根目录执行：
+### 联机启动
+
+Windows x64 使用启动包时，解压后双击 `Start-Game.cmd`。素材从本机读取，房间由上海服务器同步。队友可以用启动包或浏览器打开邀请链接加入。纯本机模式使用 `Start-Game.cmd --local`。
+
+从源码启动需要 Node.js 22 或更高版本和 Python 3.11 或更高版本。在仓库根目录执行：
 
 ```sh
 python setup-duo.py
 npm run duo
 ```
 
-从原版大厅选择「双人协防对抗」，也可直接进入[本机 2V2 房间](http://localhost:3000/duo/)。备战时切换干员和怪物棋盘，拖动怪物即可调整整组的出门时间。要显示原版模型和场景，请将同一发行版的素材包按目录合并到游戏目录，保留两侧的 `public/assets/` 和 `data/local-assets.json`。房主将终端显示的局域网地址加上 `/duo/`，连同房间码发给另外三人。若已有上游 v1.2.0 完整包，可运行 `python setup-duo.py "4v4-windows-v1.2.0.zip"` 直接安装。安装脚本会校验发行包的 SHA-256。
+打开[对抗大厅](http://127.0.0.1:31753/duo/)创建房间。已有上游 v1.2.0 本体包时，可以运行 `python setup-duo.py "4v4-windows-v1.2.0.zip"` 安装，脚本会校验 SHA-256。若从源码运行并需要原版模型和场景，请将配套素材按目录合并，保留两侧的 `public/assets/` 和 `data/local-assets.json`。
 
 [2V2 规则](game/docs/DUO.md) · [逐轮原版出怪表](game/docs/DUO-WAVES.md) · [侵略版 v1.2.0 发行包](https://github.com/lanxi-whale/weishu-invasion/releases/tag/v1.2.0)
 
-房主从局域网地址建房后可点击「复制链接」，好友用浏览器打开即可参加。[直连开服说明](direct/README.md)
+[联机与本地开服说明](direct/README.md)
 
 
 > ▶ **试玩视频（4v4 v1.0.0 联机测试）**：<https://www.bilibili.com/video/BV1zT1tz3Enr>
@@ -37,15 +41,15 @@ npm run duo
 > [!IMPORTANT]
 > 本项目是玩家自制的**非官方同人作品**，与上海鹰角网络科技有限公司（Hypergryph）、Yostar 及其关联方没有任何关系，未获其授权或认可。
 
-## 下载
+## 上游 4V4 下载
 
 | 版本 | 文件 | 说明 |
 |---|---|---|
-| **v1.2.0**（最新） | [4v4-all-in-one-v1.2.0.zip.part0](../../releases/download/v1.2.0/4v4-all-in-one-v1.2.0.zip.part0) + [part1](../../releases/download/v1.2.0/4v4-all-in-one-v1.2.0.zip.part1) | **整合包（分卷）**：本体+素材+运行环境。合并：`copy /b part0 + part1 all.zip` |
+| **v1.2.0** | [4v4-all-in-one-v1.2.0.zip.part0](../../releases/download/v1.2.0/4v4-all-in-one-v1.2.0.zip.part0) + [part1](../../releases/download/v1.2.0/4v4-all-in-one-v1.2.0.zip.part1) | **整合包（分卷）**：本体+素材+运行环境。合并：`copy /b part0 + part1 all.zip` |
 | v1.2.0 | [4v4-windows-v1.2.0.zip](../../releases/download/v1.2.0/4v4-windows-v1.2.0.zip) | 本体（100 MB），素材另下 |
 | v1.2.0 | [4v4-assets-v1.2.0.zip](../../releases/download/v1.2.0/4v4-assets-v1.2.0.zip) | 素材（1.9 GB），解压到和本体**同一个上级目录** |
 | v1.2.0 | [readme-v1.2.0.txt](../../releases/download/v1.2.0/readme-v1.2.0.txt) | v1.2.0 更新日志 |
-| **v1.1.0**（最新） | [4v4-windows-v1.1.0.zip](../../releases/download/v1.1.0/4v4-windows-v1.1.0.zip) | **问题修复版**（100 MB），解压到新文件夹后双击 `启动游戏.bat` |
+| v1.1.0 | [4v4-windows-v1.1.0.zip](../../releases/download/v1.1.0/4v4-windows-v1.1.0.zip) | **问题修复版**（100 MB），解压到新文件夹后双击 `启动游戏.bat` |
 | v1.1.0 | [readme-v1.1.0.txt](../../releases/download/v1.1.0/readme-v1.1.0.txt) | 更新说明原文 |
 | v1.0.0 | [4v4-windows-v1.0.zip](../../releases/download/v1.0.0/4v4-windows-v1.0.zip) | 首个可玩版本 |
 | 素材（选装） | [4v4-assets-v1.0.zip](../../releases/download/v1.0.0/4v4-assets-v1.0.zip) | 2.0 GB 美术与音频，解压到和本体**同一个上级目录**即可合并 |

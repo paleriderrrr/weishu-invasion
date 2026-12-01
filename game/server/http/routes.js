@@ -84,7 +84,7 @@ const wantsTraffic = (query) => /(?:^|&)traffic(?:=(?:1|true|yes))?(?:&|$)/i.tes
  * @param {{ serveStatic: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse,
  *             rawPath: string, query: string) => Promise<void>,
  *           health: Parameters<typeof healthReport>[0], log: object, trustProxy?: 'auto' | boolean,
- *           csp?: string | null,
+ *           csp?: string | null, duoHome?: boolean,
  *           studio?: { handles: (rawPath: string) => boolean, handle: (req: any, res: any, rawPath: string, query: string) => Promise<void> } | null }} deps
  *   trustProxy: whose forwarding headers name the client (net.js clientAddress; the server's TRUST_PROXY); studio: the
  *   plugin studio (server/studio/index.js), or none
@@ -93,7 +93,7 @@ const wantsTraffic = (query) => /(?:^|&)traffic(?:=(?:1|true|yes))?(?:&|$)/i.tes
 import { serveDuoNative } from '../duo/static.js';
 import { duoRouter } from '../duo/http.js';
 
-export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null }) {
+export function createRequestHandler({ serveStatic, health, log, trustProxy = 'auto', studio = null, csp = null, trustedRuntime = null, duoHome = false }) {
   const duo = duoRouter();
   async function handleRequest(req, res) {
     const url = req.url || '/';
@@ -101,6 +101,7 @@ export function createRequestHandler({ serveStatic, health, log, trustProxy = 'a
     const parts = splitUrl(url);
     if (!parts) { sendError(req, res, 400, '请求地址无效 · Bad request'); return; }
     if (parts.rawPath === '/duo/api') { await duo(req, res); return; }
+    if (parts.rawPath === '/duo/events' && req.method === 'GET') { await duo(req, res, parts.query); return; }
     if (trustedRuntime && parts.rawPath.startsWith('/x/') && await trustedRuntime.route(req,res,parts.rawPath)) return;
     if (studio && studio.handles(parts.rawPath)) { await studio.handle(req, res, parts.rawPath, parts.query); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -114,7 +115,9 @@ export function createRequestHandler({ serveStatic, health, log, trustProxy = 'a
       return;
     }
     if (await serveDuoNative(req, res, parts.rawPath, parts.query)) return;
-    const path = /^\/duo(?:\/(?:index\.html)?)?$/.test(parts.rawPath) ? '/index.html' : parts.rawPath;
+    const duoPage = /^\/duo(?:\/(?:index\.html)?)?$/.test(parts.rawPath)
+      || (duoHome && (parts.rawPath === '/' || parts.rawPath === '/index.html'));
+    const path = duoPage ? '/duo/index.html' : parts.rawPath;
     await serveStatic(req, res, path, parts.query);
   }
 

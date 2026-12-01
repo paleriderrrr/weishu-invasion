@@ -1,7 +1,10 @@
+import { h, render } from '../vendor/preact.module.js';
 import { net, NetError } from '/duo/native/operator/public/js/net.js';
 import { store } from '/duo/native/operator/public/js/store.js';
 import { contentSet } from '/duo/native/operator/public/js/content.js';
+import { ResultView } from '/duo/native/operator/public/js/screens/result.js';
 import { loadoutStore } from '/duo/native/operator/public/js/ui/loadoutSync.js';
+import { t } from '/duo/native/operator/shared/i18n.js';
 import { LOBBY_DEFAULT_VERSION as version } from '/duo/native/operator/shared/versions.js';
 
 const host = window.frameElement;
@@ -25,7 +28,11 @@ window.fetch = async (input, options) => {
 let connecting;
 net.connect = () => connecting ??= connectSeat();
 net.attachBrowserHooks = () => {};
+net.retryNow = () => host.duoSeat().send('view');
 net.request = async (intent, fields = {}) => {
+  // The room takes ownership and DIY from the joining profile. Loadout stays editable through briefing.
+  if (intent === 'room.ownership' || intent === 'room.diy') throw new NetError('ROOM_STARTED');
+  if (intent === 'room.loadout' && host.duoSeat().state?.operator.pub.phase !== 'INFO_CHECK') throw new NetError('WRONG_PHASE');
   if (intent === 'room.contentReady' && fields.cs === content.cs) {
     const { room, me } = store.get();
     const status = fields.ok === false ? 'failed' : 'ready';
@@ -45,16 +52,14 @@ async function connectSeat() {
   const { state, catalog } = host.duoSeat();
   const { players } = state.operator.pub;
   const me = players.find(player => player.seat === state.seat);
-  net.status = 'online';
   const syncKits = () => {
     if (loadoutStore.get().diyKitted !== catalog.diyKitted) loadoutStore.set({ diyKitted: catalog.diyKitted });
   };
   syncKits();
   const offKits = contentSet.subscribe(syncKits);
   store.set({ session: { entered: true }, me: { playerId: me.playerId, name: me.name },
-    room: { code: state.code, inMatch: true, mode: 'coop', version, content, hostId: players[0].playerId, seats: players },
-    connection: { status: 'online', everOnline: true } });
-  let cursor;
+    room: { code: state.code, inMatch: true, mode: 'coop', version, content, hostId: players[0].playerId, seats: players } });
+  let cursor, drawReport;
   const snapshots = new Map();
   function emit(msg) {
     net._emit(msg.t, msg);
@@ -69,15 +74,29 @@ async function connectSeat() {
     else if (t === 'm.field') store.patch('match', { field: null });
   }
   function sync() {
-    const op = host.duoSeat().state?.operator;
+    const { state, emotes, connection } = host.duoSeat();
+    net.status = connection.status;
+    if (store.get().connection !== connection) store.set({ connection });
+    const op = state?.operator;
     if (!op) return;
+    if (store.get().emotes !== emotes) store.set({ emotes });
     snapshot('m.public', op.pub);
     snapshot('m.private', op.priv);
     snapshot('m.field', op.field);
-    snapshot('m.result', op.result);
+    if (op.result?.reason === 'duel-draw') {
+      // The original flow and its win/loss history are binary. Use its full report for a draw.
+      if (!drawReport) {
+        const app = document.getElementById('app');
+        drawReport = document.createElement('div');
+        app.after(drawReport);
+        app.hidden = true;
+        render(h(ResultView, { res: op.result, pub: op.pub, myId: me.playerId, content, version,
+          quiet: true, slot: false, backLabel: t('返回'), onBack: () => host.duoSeat().send('leave') }), drawReport);
+      }
+    } else snapshot('m.result', op.result);
     if (cursor === undefined && op.snap) emit(op.snap);
     else if (cursor !== op.cursor) for (const msg of op.events) {
-      if (msg.t !== 'm.field' && msg.t !== 'm.result') emit(msg);
+      if (msg.t !== 'm.field' && msg.t !== 'm.result' && msg.t !== 'm.emote') emit(msg);
     }
     cursor = op.cursor;
   }

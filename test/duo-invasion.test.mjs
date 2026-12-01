@@ -3,6 +3,7 @@ import test from 'node:test';
 import { LOBBY_DEFAULT_VERSION as version } from '../game/shared/versions.js';
 import { getVersionData, setData } from '../game/server/data.js';
 import { getVersionData as opsData, setData as setOps } from '../game_ops/server/data.js';
+import { EMOTE_COOLDOWN_MS, EMOTES } from '../game_ops/shared/constants.js';
 import { createRng } from '../game/server/sim/rng.js';
 import { enemyKeyOfChess } from '../bridge/monster-identity.js';
 import { packedSpecies } from '../game/shared/duoGroups.js';
@@ -97,9 +98,13 @@ test('the last joining seat enters the native match with its saved operator owne
 test('native opening, band life and independent shops with an empty monster board for every human', t => {
   const m = room(t);
   assert.ok(m.ops instanceof Match);
+  assert.equal(m.ops.round, 1);
+  assert.equal(m.ops.gd.income(2), 5);
+  assert.equal(m.ops.gd.income(14), 12);
   for (const p of m.ops.order) {
     const s = m.view(p.seat);
     assert.equal(s.hp[p.seat], m.ops.gd.startLp(p.bandId));
+    assert.equal(s.operator.priv.funds, 4);
     assert.deepEqual(s.operator.priv, p.privateView());
     assert.deepEqual(s.monster.board, []);
     assert.deepEqual(s.monster.hand.filter(Boolean), []);
@@ -112,6 +117,64 @@ test('native opening, band life and independent shops with an empty monster boar
   act(m, 0, 'monster', 'g.levelUp');
   assert.equal(m.view(0).monster.shop.level, 2);
   assert.equal(m.ops.order[0].shop.level, 1);
+});
+
+test('settlement uses the same team outcome for the headline, player rows and draw', t => {
+  for (const [hp, winner, wins] of [
+    [[12, 8, 3, 2], 0, [true, true, false, false]],
+    [[10, 10, 10, 10], null, [false, false, false, false]],
+  ]) {
+    const m = room(t);
+    m.ops.round = m.ops.gd.lastRound;
+    m.ops.order.forEach((p, i) => { p.lp = hp[i]; });
+    m.ops.afterSettle();
+    for (const p of m.ops.order) {
+      const s = m.view(p.seat, 0);
+      assert.equal(s.phase, 'over');
+      assert.equal(s.winner, winner);
+      assert.equal(s.operator.result.victory, wins[p.seat]);
+      assert.equal(s.operator.result.reason, winner === null ? 'duel-draw' : 'duel-finished');
+      assert.equal(s.operator.result.roundsPassed, m.ops.gd.lastRound);
+      assert.deepEqual(s.operator.result.players.map(row => row.victory), wins);
+      assert.ok(s.operator.result.players.every(row => row.roundsPassed === s.round));
+      assert.ok(s.operator.events.every(frame => frame.t !== 'm.result'));
+    }
+  }
+});
+
+test('leaving a match clears the same seat and its monster formation for other players', t => {
+  const m = room(t);
+  buy(m, 0, 0);
+  deploy(m, 0, m.enemy.plan.pen.tiles[0]);
+  assert.equal(m.view(0).monster.invasionWave.length, 1);
+  m.leaveMatch(0, m.sched.now());
+  const remaining = m.view(1);
+  assert.equal(remaining.phase, 'prep');
+  assert.equal(remaining.hp[0], 0);
+  assert.equal(remaining.operator.pub.players[0].connected, false);
+  assert.deepEqual(m.enemy.preview(0), []);
+  assert.equal(m.enemy.order[0].alive, false);
+});
+
+test('monster emotes broadcast as the same seat and share the operator cooldown', t => {
+  const m = room(t);
+  const [first, second] = EMOTES;
+  const emotesAfter = (seat, cursor) => m.view(seat, cursor).operator.events.filter(msg => msg.t === 'm.emote');
+  const cursors = m.ops.order.map(p => m.view(p.seat).operator.cursor);
+
+  act(m, 0, 'monster', 'g.ready', { ready: true });
+  assert.throws(() => act(m, 0, 'monster', 'g.emote', { id: 'invalid' }), /BAD_MSG/);
+  act(m, 0, 'monster', 'g.emote', { id: first });
+  for (const [seat, cursor] of cursors.entries())
+    assert.deepEqual(emotesAfter(seat, cursor), [{ t: 'm.emote', playerId: 'duo-0', id: first }]);
+
+  const cursor = m.view(1).operator.cursor;
+  assert.throws(() => act(m, 0, 'operator', 'g.emote', { id: second }), /RATE/);
+  assert.deepEqual(emotesAfter(1, cursor), []);
+  m.tick(m.sched.now() + EMOTE_COOLDOWN_MS);
+  act(m, 0, 'operator', 'g.emote', { id: second });
+  assert.throws(() => act(m, 0, 'monster', 'g.emote', { id: first }), /RATE/);
+  assert.deepEqual(emotesAfter(1, cursor), [{ t: 'm.emote', playerId: 'duo-0', id: second }]);
 });
 
 test('monster prices match the operator tier for buying and selling ordinary and elite pieces', t => {
@@ -265,21 +328,23 @@ test('first round can field two Pathfinder Sniper groups above the former capaci
   assert.deepEqual(e.preview(0).map(g => g.count), [2, 2]);
 });
 
-test('monster deployment counts cards and caps the board at eight even after a shop upgrade', t => {
+test('monster deployment counts cards and caps the board at ten even after a shop upgrade', t => {
   const m = room(t), e = m.enemy, p = e.order[0], tiles = e.plan.pen.tiles;
+  const operatorCap = m.view(0).operator.priv.deployCap;
   p.funds = 30;
   act(m, 0, 'monster', 'g.levelUp');
-  assert.equal(m.view(0).monster.deployCap, 8);
-  const cards = Object.values(e.plan.cards).slice(0, 9);
+  assert.equal(m.view(0).monster.deployCap, 10);
+  const cards = Object.values(e.plan.cards).slice(0, 11);
   for (const [i, card] of cards.entries()) {
     p.acquireChess(card.chessId);
-    if (i < 8) deploy(m, 0, tiles[i]);
+    if (i < 10) deploy(m, 0, tiles[i]);
   }
-  assert.throws(() => deploy(m, 0, tiles[8]), /BOARD_FULL/);
-  const ninth = p.hand.find(Boolean);
+  assert.throws(() => deploy(m, 0, tiles[10]), /BOARD_FULL/);
+  const reserve = p.hand.find(Boolean);
   deploy(m, 0, tiles[0]);
-  assert.equal(p.board.get(tiles[0].r + ',' + tiles[0].c).uid, ninth.uid);
-  assert.equal(m.view(0).monster.deployCount, 8);
+  assert.equal(p.board.get(tiles[0].r + ',' + tiles[0].c).uid, reserve.uid);
+  assert.equal(m.view(0).monster.deployCount, 10);
+  assert.equal(m.view(0).operator.priv.deployCap, operatorCap);
 });
 
 test('tiles drive gate and delay, the far group reaches the native simulator at 45 seconds', t => {

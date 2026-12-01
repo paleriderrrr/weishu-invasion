@@ -13,13 +13,46 @@ const { DuoMatch, DuelError } = await import('./match.js');
 
 const rooms = new Map();
 let timer;
+function snapshot(room, key, cursor) {
+  const seat = room.keys.indexOf(key);
+  if (seat < 0) return null;
+  return { code: room.code, stateVersion: room.version, ...room.match.view(seat, cursor) };
+}
+
+function publish(room) {
+  if (!room.dirty) return;
+  room.dirty = false;
+  room.version++;
+  for (const [key, stream] of room.streams) {
+    const data = snapshot(room, key, stream.cursor);
+    if (!data) {
+      stream.port.postMessage({ status: 403, data: { error: 'SEAT' } });
+      stream.port.close();
+      room.streams.delete(key);
+      continue;
+    }
+    stream.cursor = data.operator?.cursor;
+    stream.port.postMessage({ status: 200, data });
+  }
+}
+
+function closeRoom(room) {
+  for (const stream of room.streams.values()) stream.port.close();
+  room.match.dispose();
+  rooms.delete(room.code);
+}
+
 function startClock() {
   if (timer) return;
   timer = setInterval(() => {
     const now = Date.now();
-    for (const [code, room] of rooms) {
-      if (now - room.seen > 30 * 60_000) { room.match.dispose(); rooms.delete(code); }
-      else room.match.tick(now);
+    for (const room of rooms.values()) {
+      if (room.streams.size) room.seen = now;
+      if (now - room.seen > 30 * 60_000) closeRoom(room);
+      else {
+        room.match.tick(now);
+        publish(room);
+      }
     }
     if (!rooms.size) {
       clearInterval(timer);
@@ -40,7 +73,10 @@ function dispatch(a, key) {
       do {
         code = randomBytes(3).toString('hex').toUpperCase();
       } while (rooms.has(code));
-      rooms.set(code, { match: new DuoMatch(undefined, undefined, format), keys: [], seen: Date.now() });
+      const match = new DuoMatch(undefined, undefined, format);
+      const room = { code, match, keys: [], streams: new Map(), seen: Date.now(), version: 0, dirty: true };
+      match.onUpdate = () => { room.dirty = true; };
+      rooms.set(code, room);
       startClock();
     }
   }
@@ -55,20 +91,24 @@ function dispatch(a, key) {
     }
     if (seat < 0) return reply(403, { error: 'SEAT' });
     room.seen = Date.now();
-    if (a.type === 'leave' && match.phase === 'waiting') {
-      keys.splice(seat, 1);
-      match.leaveWaiting(seat);
-      if (!keys.length) rooms.delete(code);
+    if (a.type === 'leave' || (['operator', 'monster'].includes(a.type) && a.intent === 'g.leave')) {
+      if (match.phase === 'waiting') {
+        match.leaveWaiting(seat);
+        keys.splice(seat, 1);
+      } else {
+        match.leaveMatch(seat, Date.now());
+        keys[seat] = null;
+      }
+      room.dirty = true;
+      publish(room);
+      if (keys.every(k => !k)) closeRoom(room);
       return reply(200, { left: true });
     }
     if (a.type === 'fillBots') match.fillBots(seat, Date.now());
     else if (!['create', 'join', 'view'].includes(a.type)) match.edit(seat, a, Date.now());
-    if (a.type === 'operator' && a.intent === 'g.leave') {
-      keys[seat] = null;
-      if (keys.every(k => !k)) { match.dispose(); rooms.delete(code); }
-      return reply(200, { left: true });
-    }
-    const data = { code, ...match.view(seat, a.cursor) };
+    if (a.type !== 'view') room.dirty = true;
+    publish(room);
+    const data = snapshot(room, key, a.cursor);
     if (['create', 'join'].includes(a.type)) {
       data.catalog = match.catalog();
     }
@@ -79,7 +119,34 @@ function dispatch(a, key) {
     throw e;
   }
 }
+
+function subscribe(a, key, port) {
+  const room = rooms.get(a.code);
+  const data = room && snapshot(room, key, a.cursor);
+  if (!data) {
+    port.postMessage(room ? { status: 403, data: { error: 'SEAT' } } : { status: 404, data: { error: 'ROOM' } });
+    port.close();
+    return;
+  }
+  const previous = room.streams.get(key);
+  if (previous) {
+    previous.port.postMessage({ status: 403, data: { error: 'SEAT' } });
+    previous.port.close();
+  }
+  const stream = { port, cursor: data.operator?.cursor };
+  room.streams.set(key, stream);
+  port.once('close', () => {
+    if (room.streams.get(key) === stream) room.streams.delete(key);
+  });
+  port.postMessage({ status: 200, data });
+}
+
 parentPort.on('message', ({ a, key, port }) => {
+  if (a.type === 'subscribe') {
+    try { subscribe(a, key, port); }
+    catch (error) { console.error('[duo]', error); port.close(); }
+    return;
+  }
   try {
     port.postMessage(dispatch(a, key));
   } catch (error) {

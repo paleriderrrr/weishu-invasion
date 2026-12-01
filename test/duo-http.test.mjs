@@ -44,3 +44,64 @@ test('independent clients join via the same direct game server and recover their
   }
   assert.equal((await action(0, { type: 'view', code })).status, 404);
 });
+
+test('a room streams authenticated updates automatically and resumes the same seat', async t => {
+  const server = await startServer({ host: '127.0.0.1', port: 0, quiet: true, studio: false, assetIndex: false });
+  t.after(() => server.close());
+  const keys = [0, 1, 2].map(() => randomBytes(24).toString('hex'));
+  const send = async (seat, action) => {
+    const response = await fetch(server.url + '/duo/api', {
+      method: 'POST', headers: { 'X-Duo-Seat': keys[seat], 'Content-Type': 'application/json' },
+      body: JSON.stringify(action),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const created = await send(0, { type: 'create', format: '2v2' });
+  const url = server.url + '/duo/events?room=' + created.code;
+  const rejected = await fetch(url, { headers: { 'X-Duo-Seat': keys[2] } });
+  assert.equal(rejected.status, 403);
+  assert.deepEqual(await rejected.json(), { error: 'SEAT' });
+  async function open() {
+    const ctrl = new AbortController();
+    t.after(() => ctrl.abort());
+    const res = await fetch(url, {
+      headers: { 'X-Duo-Seat': keys[0], 'Accept-Encoding': 'gzip' },
+      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(5000)]),
+    });
+    assert.match(res.headers.get('content-type'), /^text\/event-stream/);
+    assert.equal(res.headers.get('content-encoding'), 'gzip');
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    return {
+      close: () => ctrl.abort(),
+      async next() {
+        for (;;) {
+          const end = buffer.indexOf('\n\n');
+          if (end >= 0) {
+            const event = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            if (event.startsWith('data: ')) return JSON.parse(event.slice(6));
+          } else {
+            const chunk = await reader.read();
+            assert.equal(chunk.done, false);
+            buffer += chunk.value;
+          }
+        }
+      },
+    };
+  }
+  const stream = await open();
+  const before = await stream.next();
+  assert.equal(before.stateVersion, created.stateVersion);
+  const guest = await send(1, { type: 'join', code: created.code });
+  const updated = await stream.next();
+  assert.equal(updated.stateVersion, guest.stateVersion);
+  assert.equal(updated.ready.length, 2);
+  stream.close();
+  const resumed = await open();
+  assert.deepEqual(await resumed.next(), updated);
+  await send(1, { type: 'leave', code: created.code });
+  assert.equal((await resumed.next()).ready.length, 1);
+  resumed.close();
+});

@@ -49,6 +49,11 @@ export class DuoMatch {
     this.players.forEach((p, i) => Object.assign(p, { seat: i, playerId: idOf(i), name: seatLabel(this.format, i) }));
   }
 
+  leaveMatch(seat, now) {
+    this.tick(now);
+    this.ops.onLeave(idOf(seat));
+  }
+
   start(now) {
     this.sched = new VirtualScheduler({ start: now, instantCombat: false });
     this.frames = this.players.map(() => ({ seq: 0, recent: [], field: null, snap: null, revision: 0 }));
@@ -72,6 +77,7 @@ export class DuoMatch {
   capture(seat, msg) {
     const f = this.frames[seat];
     if (!f) return false;
+    this.onUpdate?.();
     if (msg.t === 'm.field') { f.field = msg; f.snap = null; }
     if (msg.t === 'b.snap') f.snap = msg;
     if (msg.t === 'm.public' || msg.t === 'm.private' || msg.t === 'm.result') return true;
@@ -87,7 +93,7 @@ export class DuoMatch {
     check(this.ops && a.round === this.ops.round, 'PHASE');
     check(typeof a.intent === 'string', 'ACTION');
     const msg = { ...a.fields, t: a.intent };
-    if (a.type === 'operator' || (a.type === 'monster' && msg.t === 'g.ready')) {
+    if (a.type === 'operator' || (a.type === 'monster' && (msg.t === 'g.ready' || msg.t === 'g.emote'))) {
       if (msg.t === 'g.ready' && msg.ready && this.phase === 'prep') check(this.enemy.order[seat].tempEmpty, 'TEMP_NOT_EMPTY');
       const result = this.operatorIntent(idOf(seat), msg);
       check(result?.ok, result?.error || 'ACTION');

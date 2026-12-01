@@ -54,7 +54,6 @@ import { GAME_FILES } from './ui/gameComponents.js';
 import { TitleScreen, sanitizeName } from './screens/title.js';
 import { LobbyScreen, mainLobbyReturnUrl, rememberRoom, parseRoomParam, joinKnown, seatTransferReturnUrl } from './screens/lobby.js';
 import { RoomScreen, TrustedNotice } from './screens/room.js';
-import { DuoScreen } from '../duo/play.js';
 import { GameScreen } from './screens/game.js';
 import { preloadBootArt } from './ui/protocolBoot.js';
 import { audio, installAudio } from './audio.js';
@@ -83,7 +82,6 @@ const JOIN_DELAY_MS = 350;
 const TICKER_KEEP = 20;
 const EMOTE_KEEP = 20;
 
-const duoRoute = /^\/duo(?:\/(?:index\.html)?)?$/.test(location.pathname);
 const SCREENS = { title: TitleScreen, lobby: LobbyScreen, room: RoomScreen, game: GameScreen };
 
 /** Copy of a server message without transport fields. */
@@ -372,16 +370,16 @@ function App() {
   useScreenWakeLock(combatActive || (fullscreenWakeLock && fullscreenActive));
   useLang(); // a language switch re-renders the whole tree in place
   const [error, resetError] = useErrorBoundary((err) => console.error('[ui] screen crashed', err));
-  const Screen = duoRoute ? DuoScreen : SCREENS[route] || LobbyScreen;
+  const Screen = SCREENS[route] || LobbyScreen;
   return html`<div class="app-root">
     <div class="app-bg" aria-hidden="true"></div>
-    ${error ? html`<${ScreenCrashed} error=${error} reset=${resetError} />` : html`<${Screen} key=${duoRoute ? 'duo' : route} />`}
+    ${error ? html`<${ScreenCrashed} error=${error} reset=${resetError} />` : html`<${Screen} key=${route} />`}
     <${TrustedNotice} />
     <${ConnectionBanner} />
     <${ToastHost} />
     <${UiHosts} />
     <${GuideHost} />
-    ${!duoRoute && html`<${ReleaseNotesHost} />`}
+    <${ReleaseNotesHost} />
     <${LoadoutHost} />
     <${StatsHost} />
     <${VoteOverOverlays} />
@@ -552,7 +550,7 @@ async function boot() {
   const entryFilm = import('./ui/entryFilm.js')
     .then((m) => m.playEntryFilm({
       campTransition,
-      skip: () => duoRoute || selectRoute(store.get()) === 'game',
+      skip: () => selectRoute(store.get()) === 'game',
       regulation: () => seasonOf(startupVersion(store.get())) === REGULATION_SEASON,
     }))
     .catch((err) => console.warn('[app] entry film unavailable', err));

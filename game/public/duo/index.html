@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN" data-camp="monster">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#141111" />
+  <title>双人协防对抗</title>
+  <link rel="icon" href="/icons/app.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/fonts/fonts.css" />
+  <link rel="stylesheet" href="/css/theme.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/devices.css" />
+  <link rel="stylesheet" href="/css/invasion-theme.css" />
+  <link rel="stylesheet" href="/duo/screen.css" />
+  <script type="importmap">
+    { "imports": { "preact": "/vendor/preact.module.js", "preact/hooks": "/vendor/hooks.module.js", "htm": "/vendor/htm.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="boot" class="duo-loading" role="status"><p id="boot-err"></p></div>
+  <noscript><p class="duo-loading">需要启用 JavaScript 才能运行本游戏。</p></noscript>
+  <script src="/js/boot.js"></script>
+  <script type="module" src="/duo/main.js" id="sp-main"></script>
+  <script nomodule src="/js/bootLegacy.js"></script>
+</body>
+</html>

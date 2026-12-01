@@ -5,6 +5,7 @@ import { createStaticHandler } from '../http/static.js';
 import { LOBBY_DEFAULT_VERSION, versionById } from '../../shared/versions.js';
 
 const handlers = new Map();
+const monsterVersionDir = versionById(LOBBY_DEFAULT_VERSION).dir;
 let operatorVersions;
 async function getOperatorVersions() {
   if (!operatorVersions) operatorVersions = (async () => {
@@ -33,8 +34,18 @@ export async function serveDuoNative(req, res, rawPath, query) {
   if (screen) {
     const side = screen[1];
     const original = await readFile(new URL(side === 'operator' ? '../../../game_ops/public/index.html' : '../../public/index.html', import.meta.url), 'utf8');
-    const shell = original.replaceAll('href="/css/', 'href="/duo/native/' + side + '/public/css/')
+    let shell = original.replaceAll('href="/css/', 'href="/duo/native/' + side + '/public/css/')
       .replaceAll('/js/main.js', '/duo/' + side + '.js');
+    if (side === 'monster') {
+      const root = '/duo/native/monster';
+      const preload = [
+        `<link rel="modulepreload" href="${root}/public/js/render/app.js" />`,
+        `<link rel="modulepreload" href="${root}/public/js/assets.js" />`,
+        ...['assets.json', 'local-assets.json', monsterVersionDir + 'chess.json']
+          .map(file => `<link rel="preload" as="fetch" crossorigin href="${root}/data/${file}" />`),
+      ];
+      shell = shell.replace('</head>', preload.join('\n') + '\n</head>');
+    }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(req.method === 'HEAD' ? undefined : shell);
     return true;
@@ -58,7 +69,7 @@ export async function serveDuoNative(req, res, rawPath, query) {
       publicDir: path.join(root, 'public'), sharedDir: path.join(root, 'shared'), dataDir,
       simDir: path.join(root, 'server/sim'), packsDir: path.join(root, 'packs'),
       versions: side === 'operator' ? await getOperatorVersions() : {
-        servedDirs: () => [path.join(dataDir, versionById(LOBBY_DEFAULT_VERSION).dir)], file: () => null, dataFile: () => null,
+        servedDirs: () => [path.join(dataDir, monsterVersionDir)], file: () => null, dataFile: () => null,
       },
     }));
   }

@@ -10,6 +10,8 @@ const reachedGate = leak => leak.goalReached === true && leak.counted !== false 
 export class OperatorMatch extends Match {
   constructor(options) {
     super(options);
+    // OPS_MODE enables the operator runtime, including the legacy 4v4 income bonus.
+    this.gd.allianceEconomy = false;
     this.format = options.format ?? DEFAULT_FORMAT;
     this.teamMode = this.format === '2v2';
     this.battleTargets = null;

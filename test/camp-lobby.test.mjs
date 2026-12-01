@@ -902,7 +902,16 @@ test('alliance base income includes two extra coins and can be withheld by a str
       if (ev.round === 3) ev.income = 0;
     },
   });
-  const blue = makeAlliance({ humans: 1, bots: 1, fake: true, registry, duel });
+  // The standalone Alliance process sets OPS_MODE before constructing its match.
+  const mode = process.env.OPS_MODE;
+  let blue;
+  process.env.OPS_MODE = '1';
+  try {
+    blue = makeAlliance({ humans: 1, bots: 1, fake: true, registry, duel });
+  } finally {
+    if (mode === undefined) delete process.env.OPS_MODE;
+    else process.env.OPS_MODE = mode;
+  }
   const red = makeInvasion({ humans: 1, bots: 1, fake: true });
   t.after(() => {
     blue.m.dispose();
