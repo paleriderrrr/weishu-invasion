@@ -99,11 +99,12 @@ export function rankLineup(lineup, gates) {
  * @param {number|null} round
  * @param {object} [roundFactors]
  * @param {object} [bondOverrides] the attacker's locked settings for a running round
+ * @param {{ r: number, c: number }[]} [penGates] upper and lower gates of the preparation map
  * @returns {object} 新的 wave
  */
-export function waveFromLineup(base, lineup, gd = null, round = null, roundFactors, bondOverrides) {
+export function waveFromLineup(base, lineup, gd = null, round = null, roundFactors, bondOverrides,
+  penGates = MONSTER_GATES.map(([r, c]) => ({ r, c }))) {
   // 分批仍按备战棋盘的红门距离；两端保持上门对应上门、下门对应下门。
-  const penGates = MONSTER_GATES.map(([r, c]) => ({ r, c }));
   const gates = OPERATOR_GATES.map(([r, c]) => ({ r, c }));
   const routes = (base.routes || []).slice();
   const ranked = sizeMonsterLineup(rankLineup(lineup, penGates), gd, bondOverrides);

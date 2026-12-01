@@ -386,6 +386,7 @@ export class BoardScene {
       M.raised = this._mesh(board.buckets.raised, this.mat.board);
       M.raisedDecal = this._mesh(board.buckets.raisedDecal, this.mat.decal, { cast: false });
     }
+    if (stage.duoPen) M.bench = this._mesh(board.buckets.bench, this.mat.board);
     this._buildDevices(board);
     this._buildGates(board);
     this._buildEdges(board);

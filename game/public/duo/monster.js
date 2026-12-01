@@ -32,7 +32,7 @@ async function start() {
     const { state } = host.duoSeat();
     if (!state.monster) return;
     const { pub, priv } = state.operator;
-    const fingerprint = JSON.stringify([state.round, state.monster, state.ready]);
+    const fingerprint = JSON.stringify([state.round, state.monsterStage, state.monster, state.ready]);
     if (previous === fingerprint) return;
     previous = fingerprint;
     data.setInvasionBondView?.(state.monsterBonds, 'duo/' + state.code);

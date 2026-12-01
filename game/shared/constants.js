@@ -76,8 +76,8 @@ export const INVASION_GATES = Object.freeze({ upper: [16, 7], lower: [13, 7] });
 
 export const GEO = Object.freeze({
   ROWS: 19, COLS: 21,
-  // 4v4 怪物阵营：部署区 = 7 列 × 6 行，整体上移两行，最底一行改成备战席
-  FIELD: { r0: 12, r1: 17, c0: 7, c1: 13 },        // 怪物阵营部署区（7 列 × 6 行）
+  // Bounds for invasion placements; each stage supplies the actual deployable tiles.
+  FIELD: { r0: 12, r1: 18, c0: 7, c1: 13 },
   NORMAL_RECT: { r0: 11, r1: 17, c0: 4, c1: 15 },  // simulation rect：含最底一行备战席
   UNITE_RECT: { r0: 9, r1: 12, c0: 0, c1: 20 },
   BOSS_RECT: { r0: 0, r1: 5, c0: 0, c1: 20 },

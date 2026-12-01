@@ -1,8 +1,8 @@
 import { Match } from '../match/Match.js';
 import { SharedPool } from '../match/pool.js';
-import { boardOrder } from '../match/board.js';
+import { boardOrder, tileKey } from '../match/board.js';
 import { enemyKeyOfChess } from '../match/monsterWave.js';
-import { prepareInvasion, groupWave, deployableSpecies } from './invasion.js';
+import { prepareInvasion, groupWave, deployableSpecies, invasionPen } from './invasion.js';
 import { duoGroupChess } from '../../shared/duoGroups.js';
 
 // Keep the original invasion shop, finite pool, inventory, rewards and elite merge.
@@ -10,7 +10,10 @@ export class EnemyMarket extends Match {
   constructor(options, operators) {
     super({ ...options, data: { ...options.data, chess: duoGroupChess(options.data.chess),
       duoGroupSpecies: deployableSpecies(operators.gd) } });
-    this.plan = prepareInvasion(this.gd, this.rngSetup, operators.gd, this.bannedChess);
+    this.operators = operators;
+    this.stageId = operators.stageId;
+    this.stage = operators.stage;
+    this.plan = prepareInvasion(this.gd, this.rngSetup, operators.gd, this.bannedChess, this.stage);
     const allowed = new Set(Object.values(this.plan.cards).map(c => c.chessId));
     this.pool = new SharedPool(this.gd, { banned: this.gd.visibleChess.filter(id => !allowed.has(id)) });
     this.gd.refreshInvasionBondBalance({ revision: 'duo', overrides: { invasionBonds: this.plan.overrides } });
@@ -34,7 +37,16 @@ export class EnemyMarket extends Match {
   _publishMonsterLineup() {}
   _baseMonsterSpawns() { return []; }
 
+  deployMapFor() {
+    return new Map(this.plan.pen.tiles.map(({ r, c }) => [tileKey(r, c), 'melee']));
+  }
+
   startMarketRound(round) {
+    if (this.stageId !== this.operators.stageId) {
+      this.stageId = this.operators.stageId;
+      this.stage = this.operators.stage;
+      this.plan.pen = invasionPen(this.stage);
+    }
     this.round = round;
     for (const p of this.order) {
       if (!p.alive) continue;

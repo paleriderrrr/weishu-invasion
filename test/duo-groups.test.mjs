@@ -6,7 +6,7 @@ import { LOBBY_DEFAULT_VERSION as version } from '../game/shared/versions.js';
 import { duoGroupChess, packedSpecies } from '../game/shared/duoGroups.js';
 import { drawDisabledBonds } from '../game/server/match/pool.js';
 import { createRng } from '../game/server/sim/rng.js';
-import { groupWave, prepareInvasion } from '../game/server/duo/invasion.js';
+import { groupWave, invasionPen, prepareInvasion } from '../game/server/duo/invasion.js';
 
 process.env.OPS_MODE = '1';
 const raw = getVersionData(version), operators = operatorData(version);
@@ -21,6 +21,32 @@ function room(t, seed) {
   m.fillBots(0, 0);
   return m;
 }
+
+test('the monster market uses the official preview pen of the chosen regulation map', t => {
+  const match = room(t, 4);
+  const { enemy, ops } = match;
+  assert.equal(enemy.stageId, ops.stageId);
+  assert.equal(enemy.stage, ops.stage);
+  for (const id of operators.config.mapRotation) {
+    const stage = ops.gd.stage(id);
+    const pen = invasionPen(stage);
+    assert.deepEqual(pen.bounds, { r0: 14, r1: 18, c0: 7, c1: 13 });
+    assert.deepEqual(pen.gates, [{ r: 18, c: 7 }, { r: 15, c: 7 }]);
+    assert.equal(pen.tiles.length, 26);
+    assert(pen.tiles.every(({ r, c }) => stage.tiles[stage.rows[r][c]].tileKey === 'tile_floor' && r !== 16));
+    assert.equal(pen.tiles[0].delay, 0);
+    assert.equal(pen.tiles.at(-1).delay, 45);
+  }
+  const deploy = enemy.deployMapFor();
+  assert(deploy.has('18,8'));
+  assert(!deploy.has('18,7'));
+  assert(!deploy.has('16,8'));
+  const [card] = Object.values(enemy.plan.cards);
+  const lineup = [{ r: 15, c: 8, uid: 1, chessId: card.chessId }];
+  const wave = groupWave(lineup, enemy.plan, enemy.gd, ops.gd, 1);
+  assert.equal(wave.spawns[0].preview.gate, 'lower');
+  assert.deepEqual(wave.spawns[0].pos, wave.routes[wave.spawns[0].routeIndex].start);
+});
 
 test('every base species unlocks at its card tier; both stars send the same sized pack', t => {
   const m = room(t, 4), gd = m.enemy.gd;

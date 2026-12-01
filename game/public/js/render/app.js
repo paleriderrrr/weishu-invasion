@@ -139,7 +139,7 @@
 
 import { pieceItemProgress } from '../itemProgress.js';
 import { attackRateEvents } from './attackRate.js';
-import { GEO, ANIM } from '../../../shared/constants.js';
+import { GEO, ANIM, INVASION_GATES } from '../../../shared/constants.js';
 import { fxForm } from '../../../shared/protocol.js';
 import { Camera, presetCamera, lerpCamera, easeInOutCubic, pickTile, normRect } from './projection.js';
 import { SnapshotBuffer, frameTime } from './interp.js';
@@ -169,7 +169,7 @@ import { createWindUpLookahead } from './app/windup.js';
 import { pieceDirOf, pickUnitOf } from './app/pick.js';
 import { GroupFigures } from './app/groupFigures.js';
 import { CAMERA_MS, BOARD3D_STABLE_MS, BOARD3D_RETRY_MS, PEN_CAMERA_MS, RANGE_GROUPS, LEADER_HIT_STYLE, DRAG_HOLD_TILES, CHAIN_KINDS, DROP_PENDING_MS, DEPLOY_REPLAY_MS } from './app/tune.js';
-import { boardPreference, switchableBox, bandFor, fieldRows, boardArea, viewKind, restView, flightView, fieldStage, INVASION_PREP_RECT, invasionPrepCamera } from './app/view.js';
+import { boardPreference, switchableBox, bandFor, fieldRows, boardArea, viewKind, restView, flightView, fieldStage, invasionPrepRect, invasionPrepCamera } from './app/view.js';
 import { renderInfo, FORCED_EXIT, showsDeathFx } from './app/info.js';
 import { resolveAssets, makeData, withTimeout, QUALITY_RES, BOARD_RES, releaseGl } from './app/host.js';
 import { t } from '../../../shared/i18n.js';
@@ -497,7 +497,8 @@ export async function createFieldView(host, options = {}) {
       board3d = b;
       tiles.setExternal(true);
       backdrop.visible = false;
-      b.setArea(camOpts.scoutCamp ? [camRect()] : boardArea(viewKind(camKind, camOpts)));
+      const vk = viewKind(camKind, camOpts);
+      b.setArea(camOpts.scoutCamp || usesDuoPen(vk) ? [camRect()] : boardArea(vk));
       if (stageRec) { b.setStage(stageRec); useOfficialScene(stageRec); }
       b.setFocus(camRect());
       b.setBattleRect(mode === 'battle' && battleMeta ? battleMeta.rect : null);
@@ -607,13 +608,17 @@ export async function createFieldView(host, options = {}) {
     return opts.hud && typeof opts.hud === 'object' ? opts.hud : null;
   }
 
+  function usesDuoPen(kind) {
+    return !!stageRec?.duoPen && (kind === 'prep' || kind === 'pen');
+  }
+
   function camRect() {
     const k = viewKind(camKind, camOpts);
     if (camOpts.scoutCamp && camOpts.rect) {
       const rect = normRect(camOpts.rect);
       return camOpts.scoutCamp === 'ops' ? { ...rect, r0: Math.min(rect.r0, 7) } : rect;
     }
-    if (k === 'pen' || (k === 'prep' && MONSTER_PREP)) return INVASION_PREP_RECT;
+    if (k === 'pen' || (k === 'prep' && MONSTER_PREP)) return invasionPrepRect(stageRec);
     // prep lights the bench (hand row 7 / temp row 8) with the field, like the official prep view
     if (camOpts.rect) { const r = normRect(camOpts.rect); return k === 'prep' ? { ...r, r0: Math.min(r.r0, GEO.HAND_ROW) } : r; }
     // the boss round's prep lights the whole boss field: the pair partner's half is shown with its pieces (item 51)
@@ -625,7 +630,7 @@ export async function createFieldView(host, options = {}) {
     const sz = size();
     const k = kind === 'hidden' ? 'boss' : (['prep', 'normal', 'unite', 'boss', 'bossPrep', 'pen'].includes(kind) ? kind : 'normal');
     if (k === 'prep' && (o.scoutCamp === 'monster' || (!o.scoutCamp && MONSTER_PREP))) {
-      return invasionPrepCamera(sz, o.scoutCamp ? o.rect : undefined);
+      return invasionPrepCamera(sz, o.scoutCamp ? o.rect : invasionPrepRect(stageRec));
     }
     let rect = o.rect ? normRect(o.rect) : null;
     if (k === 'prep' && rect) rect = { ...rect, r0: Math.min(rect.r0, o.scoutCamp === 'ops' ? 7 : GEO.HAND_ROW) };
@@ -674,7 +679,7 @@ export async function createFieldView(host, options = {}) {
     const target = targetCamera(camKind, camOpts);
     const focus = camRect();
     const normalView = restView(vk);
-    const rest = camOpts.scoutCamp
+    const rest = camOpts.scoutCamp || usesDuoPen(vk)
       ? { ...normalView, area: [focus], field: [focus.r0, focus.r1], pen: false } : normalView;
     board3d?.setFocus(focus);
     camMs = Number.isFinite(o.ms) && o.ms >= 0 ? o.ms : (vk === 'pen' || prevView === 'pen' ? PEN_CAMERA_MS : CAMERA_MS);
@@ -693,7 +698,7 @@ export async function createFieldView(host, options = {}) {
       // the prep camera into a battle drops it at once)
       const fly = flightView(prevView, vk);
       tiles.setView(fly.band, focus, fly.field);
-      board3d?.setArea(fly.area);
+      board3d?.setArea(usesDuoPen(vk) ? rest.area : fly.area);
       setPenHidden(!fly.pen);
       setLeaderHidden(!fly.leader);
       pendingView = { ...rest, focus };
@@ -800,10 +805,12 @@ export async function createFieldView(host, options = {}) {
 
   function setStage(st) {
     if (!st || typeof st !== 'object' || !Array.isArray(st.rows)) return false;
+    const changedPen = st.duoPen?.rect !== stageRec?.duoPen?.rect;
     stageRec = st;
     tiles.setStage(st);
     tiles.setBattleRect(battleRectNow());
     if (board3d) { board3d.setStage(st); board3d.setBattleRect(battleRectNow()); useOfficialScene(st); }
+    if (changedPen && usesDuoPen(viewKind(camKind, camOpts))) setCamera(camKind, { ...camOpts, instant: true });
     tiles.project(cam, true);
     for (const [group, req] of hlReq) drawHighlight(req.tiles, req.style, group);
     // a pen laid out before the stage arrived (setPrep / a scouting board first) used the default zones and the old
@@ -875,7 +882,8 @@ export async function createFieldView(host, options = {}) {
   /** Board-space tile → world point of its top (the prep field transform applied). */
   function boardWorld(row, col, bench = false) {
     const d = prepXf.toDisp(row, col);
-    return { x: d.col, y: d.row, z: bench ? TILE_H.bench : heightAt(d.row, d.col) };
+    const z = bench && d.row !== stageRec?.duoPen?.benchRow ? TILE_H.bench : heightAt(d.row, d.col);
+    return { x: d.col, y: d.row, z };
   }
   /** The tile under a canvas point in BOARD space (null off-grid; an impossible tile off the player's half). */
   function pickBoardTile(x, y) {
@@ -1356,8 +1364,7 @@ export async function createFieldView(host, options = {}) {
 
   /** Use each card's first gate entry for the model and finish after its last creature. */
   function marchIntoGates(wave) {
-    // 行号向上增长：16 行是屏幕上方那扇红门，13 行是下方那扇（下标 0 = 上门，和服务端一致）
-    const gates = [[16, 7], [13, 7]];
+    const gates = stageRec?.duoPen?.gates ?? [INVASION_GATES.upper, INVASION_GATES.lower];
     const departures = new Map();
     let lastEntry = 0, upper = 0, lower = 0;
     for (const { uid, gate, count, time, interval = 0 } of wave) {

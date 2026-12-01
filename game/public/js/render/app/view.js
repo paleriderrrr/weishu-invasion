@@ -7,8 +7,13 @@ import { normRect, presetCamera } from '../projection.js';
 const VIEW_KINDS = new Set(['prep', 'normal', 'unite', 'boss', 'bossPrep', 'pen']);
 
 export const INVASION_PREP_RECT = Object.freeze({
-  r0: GEO.HAND_ROW, r1: GEO.FIELD.r1, c0: GEO.HAND_C0, c1: GEO.HAND_C0 + GEO.HAND_SIZE - 1,
+  r0: GEO.HAND_ROW, r1: GEO.NORMAL_RECT.r1, c0: GEO.HAND_C0, c1: GEO.HAND_C0 + GEO.HAND_SIZE - 1,
 });
+
+export function invasionPrepRect(stage) {
+  const pen = stage?.duoPen?.rect;
+  return pen ? { ...INVASION_PREP_RECT, r1: pen.r1 } : INVASION_PREP_RECT;
+}
 
 export function invasionPrepCamera({ width, height }, rect = INVASION_PREP_RECT) {
   const camera = presetCamera('prep', {

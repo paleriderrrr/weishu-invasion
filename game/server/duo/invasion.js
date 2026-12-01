@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { monsterUnitRules } from '../../../bridge/balance-invasion-bonds.js';
 import { packedSpecies } from '../../shared/duoGroups.js';
-import { buildDeployMap, FIELD } from '../match/board.js';
+import { penZones } from '../../shared/penLayout.js';
 import { drawDisabledBonds } from '../match/pool.js';
-import { enemyKeyOfChess, MONSTER_GATES, rankLineup, waveFromLineup } from '../match/monsterWave.js';
+import { enemyKeyOfChess, rankLineup, waveFromLineup } from '../match/monsterWave.js';
 import { classOf, isFlyKey, operatorGateRoute } from '../../../game_ops/server/match/waves.js';
 
 const reference = JSON.parse(readFileSync(new URL('./reference.json', import.meta.url), 'utf8'));
@@ -37,7 +37,7 @@ export function deployableSpecies(ops) {
   return new Set(enemies.filter(e => !derived.has(e.key)).map(e => e.key));
 }
 
-export function prepareInvasion(gd, rng, ops, excluded) {
+export function prepareInvasion(gd, rng, ops, excluded, stage = ops.stage(gd.mode.stages[0])) {
   const banned = new Set(excluded ?? drawDisabledBonds(gd, rng).banned);
   const deployable = gd.raw.duoGroupSpecies ?? deployableSpecies(ops);
   const cards = {}, groups = {}, overrides = { ...gd.invasionBondOverrides };
@@ -56,12 +56,14 @@ export function prepareInvasion(gd, rng, ops, excluded) {
     const original = reference.groups[id] ?? reference.byTier[card.tier] ?? 1;
     groups[id] = groupFor(card, ops.enemy(id), original, gd, packedSpecies[id]?.multiplier ?? 1);
   }
-  const deployMap = buildDeployMap(gd.stage(gd.mode.stages[0]));
-  const gates = MONSTER_GATES.map(([r, c]) => ({ r, c }));
-  const cells = [...deployMap.keys()].map(key => {
-    const [r, c] = key.split(',').map(Number);
-    return { r, c };
-  });
+  return { cards, groups, rounds, overrides, pen: invasionPen(stage) };
+}
+
+export function invasionPen(stage) {
+  const { rect, upper, lower } = penZones(stage);
+  const gates = [upper.anchor, lower.anchor].map(([r, c]) => ({ r, c }));
+  const cells = [...upper.tiles, ...lower.tiles].map(([r, c]) => ({ r, c }));
+  if (!cells.length) throw new Error(`Missing enemy preview tiles on ${stage?.id}`);
   const ranked = rankLineup(cells, gates).sort((a, b) =>
     a.dist - b.dist || Math.abs(a.r - gates[a.gateIndex].r) - Math.abs(b.r - gates[b.gateIndex].r) ||
     a.gateIndex - b.gateIndex || b.r - a.r);
@@ -69,14 +71,14 @@ export function prepareInvasion(gd, rng, ops, excluded) {
   const tiles = ranked.map(({ r, c, dist, gateIndex }) => ({
     r, c, gateIndex, delay: max === min ? 0 : 45 * (dist - min) / (max - min),
   }));
-  return { cards, groups, rounds, overrides, pen: { tiles, gates, bounds: FIELD } };
+  return { tiles, gates, bounds: rect };
 }
 
 export function groupWave(lineup, plan, gd, ops, round) {
   const scale = ops.enemyScale(round);
   // Use the defender's PvE round curve, with the fixed premium priced into every group.
   const factors = { maxHp: 1.35 * scale.hpMul, atk: 1.10 * scale.atkMul, def: 1, moveSpeed: scale.speedMul };
-  const wave = waveFromLineup({ routes: [] }, lineup, gd, round, factors, plan.overrides);
+  const wave = waveFromLineup({ routes: [] }, lineup, gd, round, factors, plan.overrides, plan.pen.gates);
   const spawns = wave.spawns;
   const routes = [];
   for (const spawn of spawns) {

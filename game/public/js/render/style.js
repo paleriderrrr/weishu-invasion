@@ -10,6 +10,9 @@ export const TILE_H = Object.freeze({
   mound: 0.26,     // active mound devices
 });
 
+// Keep the existing reserve tray above the shared scene's foreground terrain.
+export const DUO_BENCH_H = TILE_H.sep + 0.05;
+
 /** Stage glyph → material + height class (data/stages.json legend, DATA.md §12). */
 export const GLYPH = Object.freeze({
   '#': { mat: 'forbid', h: 'forbid' },

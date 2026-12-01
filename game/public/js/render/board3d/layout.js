@@ -34,7 +34,7 @@
 // panelled cliff faces; beyond it the official background plane shows through (scene.js).
 
 import { SURFACES, surfaceUV, sideRect, tintRgb } from './atlas.js';
-import { GLYPH, TILEKEY_GLYPH, TILE_H } from '../style.js';
+import { GLYPH, TILEKEY_GLYPH, TILE_H, DUO_BENCH_H } from '../style.js';
 import { parsePenRect, PEN_RECT } from '../pen.js';
 
 export const ROWS = 19;
@@ -162,7 +162,7 @@ export function uvAt(uv, fx, fy) {
  */
 export function classifyStage(stage, area = null) {
   const rows = Array.isArray(stage?.rows) ? stage.rows : [];
-  const pen = parsePenRect(stage?.config?.enemy_place_rect) || PEN_RECT;
+  const pen = stage?.duoPen?.rect || parsePenRect(stage?.config?.enemy_place_rect) || PEN_RECT;
   const legend = stage && typeof stage.tiles === 'object' && stage.tiles ? stage.tiles : {};
   const grid = [];
   for (let r = 0; r < ROWS; r++) {
@@ -173,7 +173,8 @@ export function classifyStage(stage, area = null) {
       if (!GLYPH[g]) g = TILEKEY_GLYPH[legend[g]?.tileKey] || (legend[g]?.height === 'HIGH' ? '#' : 'R');
       const def = GLYPH[g];
       const inArea = !area || area.some((a) => r >= a.r0 && r <= a.r1 && c >= a.c0 && c <= a.c1);
-      row.push({ r, c, glyph: g, content: inArea && CONTENT_OF(g), inArea, drawn: false, h: def.h ? TILE_H[def.h] : 0, raised: !!def.h });
+      const h = r === stage?.duoPen?.benchRow && g === 'a' ? DUO_BENCH_H : def.h ? TILE_H[def.h] : 0;
+      row.push({ r, c, glyph: g, content: inArea && CONTENT_OF(g), inArea, drawn: false, h, raised: !!def.h });
     }
     grid.push(row);
   }
@@ -338,6 +339,7 @@ export function buildBoard(stage, opts = {}) {
   const at = (r, c) => grid[r]?.[c] || null;
   const topZ = (t) => (t.glyph === 'd' ? -BASIN : t.h);
   const board = new Geom(), decal = new Geom(), pipe = new Geom(), glass = new Geom();
+  const bench = new Geom();
   const raised = new Geom(), raisedDecal = new Geom();
   const gates = [], terrain = { water: [], mire: [], smog: [], infection: [] };
   // S / E gates come from the whole grid, not from the drawn tiles: the enemy half's start gate sits outside the
@@ -349,6 +351,7 @@ export function buildBoard(stage, opts = {}) {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const g = grid[r][c].glyph;
     if (g !== 'S' && g !== 'E') continue;
+    if (stage?.duoPen && !stage.duoPen.gates.some(([row, col]) => r === row && c === col)) continue;
     if (bossField && !areaSet.some((a) => r >= a.r0 && r <= a.r1 && c >= a.c0 && c <= a.c1)) continue;
     gates.push({ r, c, kind: g === 'S' ? 'start' : 'end', z: 0 });
   }
@@ -372,8 +375,9 @@ export function buildBoard(stage, opts = {}) {
     };
     const ao = [occl(-1, -1), occl(1, -1), occl(1, 1), occl(-1, 1)];
     const [inset, drop] = t.raised ? BEVEL.block : BEVEL.low;
-    bevelTop(t.glass ? glass : board, UVT, t, zt, inset, t.glyph === 'd' ? 0 : drop, ao, tint);
-    if (t.panels) benchPanels(board, UVT, t, zt, ao);
+    const floor = r === stage?.duoPen?.benchRow && t.glyph === 'a' ? bench : board;
+    bevelTop(t.glass ? glass : floor, UVT, t, zt, inset, t.glyph === 'd' ? 0 : drop, ao, tint);
+    if (t.panels) benchPanels(floor, UVT, t, zt, ao);
     const zEdge = zt - (t.glyph === 'd' ? 0 : drop);
     // sides: towards lower drawn neighbours (block sides / basin walls) and the island edge (cliffs)
     for (const [dir, dx, dy] of DIRS) {
@@ -383,14 +387,14 @@ export function buildBoard(stage, opts = {}) {
       if (!nDrawn) {
         // island edge: the tile's own side (if raised) then the platform's panelled cliff
         const sideTint = t.sideTint || [1, 1, 1];
-        if (zEdge > 0.001) sideFace(board, UVT, t.side || 'graySide', dir, x0, x1, y0, y1, 0, zEdge, scl(sideTint, 0.7), sideTint);
-        sideFace(board, UVT, 'pipePanel', dir, x0, x1, y0, y1, -CLIFF, Math.min(0, zEdge), [0.16, 0.18, 0.2], [0.62, 0.66, 0.7], 1);
+        if (zEdge > 0.001) sideFace(floor, UVT, t.side || 'graySide', dir, x0, x1, y0, y1, 0, zEdge, scl(sideTint, 0.7), sideTint);
+        sideFace(floor, UVT, 'pipePanel', dir, x0, x1, y0, y1, -CLIFF, Math.min(0, zEdge), [0.16, 0.18, 0.2], [0.62, 0.66, 0.7], 1);
         continue;
       }
       if (zEdge > nz + 1e-4) {
         const surf = t.glyph === 'd' ? 'graySide' : (t.side || 'graySide');
         const st = t.sideTint || (t.glyph === 'd' ? [0.45, 0.5, 0.55] : [1, 1, 1]);
-        sideFace(board, UVT, surf, dir, x0, x1, y0, y1, nz, zEdge, scl(st, 0.62), st);
+        sideFace(floor, UVT, surf, dir, x0, x1, y0, y1, nz, zEdge, scl(st, 0.62), st);
       }
     }
     // per-glyph extras
@@ -479,7 +483,7 @@ export function buildBoard(stage, opts = {}) {
 
   return {
     grid, gates, devices, terrain, edges,
-    buckets: { board: board.finish(), decal: decal.finish(), pipe: pipe.finish(), glass: glass.finish(), raised: raised.finish(), raisedDecal: raisedDecal.finish() },
+    buckets: { board: board.finish(), bench: bench.finish(), decal: decal.finish(), pipe: pipe.finish(), glass: glass.finish(), raised: raised.finish(), raisedDecal: raisedDecal.finish() },
     bounds: { x0: minX, x1: maxX, y0: minY, y1: maxY },
     stats: { tiles: grid.flat().filter((t) => t.drawn).length, vertices: board.vertexCount + decal.vertexCount + pipe.vertexCount },
   };

@@ -32,6 +32,9 @@ import { ownerSkin } from './skins.js';
 const DRAG_PX = 6;
 const DMG_TTL = 900;
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
+const duoPrepRect = (stage) => ({
+  ...stage.duoPen.rect, c0: GEO.HAND_C0, c1: GEO.HAND_C0 + GEO.HAND_SIZE - 1,
+});
 
 /** Avatar URL for a UnitInfo `avatar` asset id (chars / E2 / tokens / enemies). */
 export function unitArt(m, info, appearance = {}) {
@@ -455,12 +458,17 @@ export function createFallbackView(host, opts = {}) {
 
   const view = {
     kind: 'fallback',
-    setStage(stage) { st.stage = stage || null; schedule(); },
+    setStage(stage) {
+      st.stage = stage || null;
+      if (stage?.duoPen && st.camera === 'prep' && !st.scoutCamp) st.rect = duoPrepRect(stage);
+      schedule();
+    },
     setCamera(kind, o = {}) {
       st.camera = kind || 'prep';
       st.scoutCamp = kind === 'prep' ? o.scoutCamp ?? null : null;
       if (kind === 'pen') { schedule(); return; } // the board keeps its rect for the way back
-      if (o && o.rect && Number.isFinite(o.rect.r0)) st.rect = { ...o.rect };
+      if (kind === 'prep' && !st.scoutCamp && st.stage?.duoPen) st.rect = duoPrepRect(st.stage);
+      else if (o && o.rect && Number.isFinite(o.rect.r0)) st.rect = { ...o.rect };
       else if (kind === 'prep' || kind === 'bossPrep' || kind === 'normal') st.rect = { ...GEO.NORMAL_RECT };
       st.deployField = kind === 'bossPrep' ? (o?.side === 'R' ? 'bossR' : 'bossL') : 'normal';
       if (kind === 'bossPrep') st.camera = 'prep';
