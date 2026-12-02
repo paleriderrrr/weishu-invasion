@@ -66,7 +66,7 @@ async function start() {
     store.set({ me: { playerId: priv.playerId, name: pub.players[state.seat].name },
       room: { code: state.code, inMatch: true, mode: 'coop', version: pub.version, seats: pub.players },
       session: { entered: true },
-      match: { public: { ...pub, stageId: state.monsterStage, disabledBonds: state.monsterDisabled },
+      match: { public: { ...pub, stageId: state.monsterStage, disabledBonds: state.monsterDisabled, duoMonsterPrep: true },
         private: { ...state.monster, showGroupFigures: true }, field: null, result: null } });
     if (mount) {
       document.getElementById('boot')?.remove();

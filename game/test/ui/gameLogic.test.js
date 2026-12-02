@@ -13,7 +13,7 @@ import {
   bondMembers, memberHeadCount, bannedPerBond, priceTone, mergeProgress, shopBlockReason, deploySets, indexPieces, placementContext, canPlace,
   boardTargets, dropIntent, normalizeDraft, heldDraftPub, normalizeSp, normalizePersonalChoice, groupEnemies, factionTypes, snapHud, bossFrac, attackInterval, fmtNum,
   rangeGridBox, shortcutFor, sanitizeSettings, DEFAULT_SETTINGS, normalizeResult, cycleField, fieldLabel, homeFieldId,
-  activeBubbles, sortedPlayers, tileKey, prepCapsuleLabel, prepCamera, dropFailureReason, terrainInfo,
+  activeBubbles, sortedPlayers, tileKey, prepCapsuleLabel, prepCamera, deployFieldOf, dropFailureReason, terrainInfo,
 } from '../../public/js/ui/gameLogic.js';
 import { PHASE, GEO } from '../../shared/constants.js';
 import { setLang, setMessages } from '../../shared/i18n.js';
@@ -865,6 +865,15 @@ describe('prepCamera (research 09 §1.2: the Final Assault prep on the own half 
     assert.deepEqual(c, { kind: 'prep', opts: { rect: { ...GEO.NORMAL_RECT }, side: 'L' } });
     assert.equal(prepCamera(null, 'a').kind, 'prep');
     assert.equal(prepCamera({ round: 14, bossRound: null, hiddenRound: null, players: [] }, 'a').kind, 'prep');
+  });
+  test('the duo monster board keeps its own camera and tile coordinates in boss rounds', () => {
+    const players = [pl('a', 0), pl('b', 1)];
+    for (const round of [14, 15]) {
+      const state = { ...pub(round, players), duoMonsterPrep: true };
+      assert.deepEqual(prepCamera(state, 'b'), prepCamera(pub(1, players), 'b'));
+      assert.equal(deployFieldOf(state, 'b'), 'normal');
+      assert.equal(deployFieldOf(pub(round, players), 'b'), 'bossR');
+    }
   });
   test('older servers without bossPairs keep the legacy seat-order prep camera fallback', () => {
     const players = [pl('d', 3), pl('a', 0), pl('c', 2), pl('b', 1)];

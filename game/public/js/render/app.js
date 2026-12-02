@@ -1011,6 +1011,7 @@ export async function createFieldView(host, options = {}) {
       v._home = w;
       v.groupCount = e.area === 'board' ? groupCounts?.get(e.uid) || 0 : 0;
       if (v.groupCount < 2) groupFigures.remove(v);
+      if (v.hud) v.hud.renderable = !(groupCounts && e.area === 'board');
       v.dimmed = false;
       if (info.kind === 'item' && v.setIcon) v.setIcon(info.icon); // an icon the manifest named late (onAssets)
       if (v.setCount) v.setCount(e.piece.kind === 'token' ? e.piece.count : 0);

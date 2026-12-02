@@ -28,6 +28,8 @@ function prepPair(pub, myId) {
  */
 export function prepCamera(pub, myId) {
   const normal = { kind: 'prep', opts: { rect: { ...GEO.NORMAL_RECT }, side: 'L' } };
+  // The invasion board keeps its red gates and deployment tiles in the final round.
+  if (pub?.duoMonsterPrep) return normal;
   const r = pub?.round;
   if (!Number.isInteger(r) || r <= 0 || !(r === pub.bossRound || r === pub.hiddenRound)) return normal;
   const idx = prepPair(pub, myId).indexOf(myId);

@@ -7,9 +7,9 @@ export function groupOffsets(uid, count) {
   const offsets = [];
   for (let i = 0; i < count; i++) {
     let best, bestDistance = -1;
-    for (let sample = 0; sample < (i ? 6 : 1); sample++) {
-      const x = random.range(-0.36, 0.36);
-      const y = random.range(-0.34, 0.34);
+    for (let sample = 0; sample < (i ? 18 : 1); sample++) {
+      const x = random.range(-0.44, 0.44);
+      const y = random.range(-0.42, 0.42);
       const distance = offsets.reduce((closest, p) =>
         Math.min(closest, (x - p.x) ** 2 + 0.5 * (y - p.y) ** 2), Infinity);
       if (distance > bestDistance) {
@@ -41,7 +41,7 @@ export class GroupFigures {
     if (!group?.visible) return;
     group.visible = false;
     for (const { view } of group.members) view.root.renderable = view.shadow.renderable = false;
-    unit.body.renderable = unit.shadow.renderable = unit.hud.renderable = true;
+    unit.body.renderable = unit.shadow.renderable = true;
   }
 
   remove(unit) {
@@ -74,7 +74,7 @@ export class GroupFigures {
     }
 
     group.visible = true;
-    unit.body.renderable = unit.shadow.renderable = unit.hud.renderable = false;
+    unit.body.renderable = unit.shadow.renderable = false;
     for (const member of group.members) {
       const { view, x, y, phase } = member;
       view.root.renderable = view.shadow.renderable = true;
